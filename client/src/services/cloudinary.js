@@ -1,3 +1,5 @@
+import { resolveApiBaseUrl } from '../api/apiBase';
+
 /**
  * Cloudinary Unsigned Image Upload Service
  *
@@ -10,7 +12,10 @@
  */
 
 // API Base URL for native storage fallback
-const API_BASE_URL = (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL) || "";
+const API_BASE_URL = resolveApiBaseUrl(import.meta.env?.VITE_API_BASE_URL || '', {
+  development: import.meta.env.DEV,
+  pageOrigin: typeof window !== 'undefined' ? window.location?.origin : undefined,
+});
 const API_BASE = `${API_BASE_URL.replace(/\/$/, "")}/api`;
 
 // Default configuration from Vite environment variables

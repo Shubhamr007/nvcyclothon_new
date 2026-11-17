@@ -1,51 +1,47 @@
 const { buildApplication } = require("./bootstrap");
+const { writeDiagnostic, errorDiagnostic } = require("./services/diagnosticLog");
+let runtime, server, cleanupTimer;
+let shuttingDown = false;
+let shutdownCode = 0;
 
-// Process-level guards: Prevent background exceptions or unhandled rejections
-// from terminating the Node process and causing a 502 Bad Gateway outage.
-process.on("unhandledRejection", (reason, promise) => {
-  console.error("[Process Guard] Unhandled Rejection:", reason);
-});
-
-process.on("uncaughtException", (error) => {
-  console.error("[Process Guard] Uncaught Exception:", error);
-});
+async function shutdown(reason, exitCode = 0) {
+  shutdownCode = Math.max(shutdownCode,exitCode);
+  if (shuttingDown) return;
+  shuttingDown = true;
+  clearInterval(cleanupTimer);
+  writeDiagnostic(console,"info","process.shutdown",{reason,exit_code:exitCode});
+  const forceExit = setTimeout(()=>process.exit(shutdownCode),10000);
+  forceExit.unref();
+  try {
+    if (server) await new Promise((resolve)=>server.close(resolve));
+    await runtime?.close();
+  } catch (error) {
+    writeDiagnostic(console,"error","process.shutdown_failed",errorDiagnostic(error));
+    shutdownCode = 1;
+  }
+  clearTimeout(forceExit);
+  process.exit(shutdownCode);
+}
+function fatal(error,event) {
+  writeDiagnostic(console,"error",event,errorDiagnostic(error));
+  void shutdown(event,1);
+}
+process.on("unhandledRejection",(error)=>fatal(error,"process.unhandled_rejection"));
+process.on("uncaughtException",(error)=>fatal(error,"process.uncaught_exception"));
+process.on("SIGINT",()=>void shutdown("SIGINT"));
+process.on("SIGTERM",()=>void shutdown("SIGTERM"));
 
 async function start() {
-  const runtime = await buildApplication();
-  const server = runtime.app.listen(runtime.config.port, () => {
-    console.log(`NV Cyclothon API listening on port ${runtime.config.port}`);
-    console.log(
-      `DB backend: ${runtime.config.dbBackend} | Environment: ${runtime.config.environment}`
-    );
+  runtime = await buildApplication();
+  server = runtime.app.listen(runtime.config.port,()=>{
+    writeDiagnostic(console,"info","process.started",{port:runtime.config.port,environment:runtime.config.environment,db_backend:runtime.config.dbBackend});
   });
-
-  // Clean up expired unpaid pending registrations every 15 minutes
-  const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
-  const cleanupTimer = setInterval(async () => {
+  server.on("error",(error)=>fatal(error,"process.listen_failed"));
+  cleanupTimer = setInterval(async()=>{
     try {
-      const cleaned = await runtime.repository.cleanupExpiredPendingRegistrations(30);
-      if (cleaned.length > 0) {
-        console.log(`Cleaned up ${cleaned.length} expired pending registration(s)`);
-      }
-    } catch (err) {
-      console.error("Pending registration cleanup failed", err);
-    }
-  }, CLEANUP_INTERVAL_MS);
-
-  async function shutdown(signal) {
-    console.log(`Received ${signal}. Shutting down...`);
-    clearInterval(cleanupTimer);
-    server.close(async () => {
-      await runtime.close();
-      process.exit(0);
-    });
-  }
-
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
+      const cleaned=await runtime.repository.cleanupExpiredPendingRegistrations(30);
+      if(cleaned.length)writeDiagnostic(console,"info","registration.expired_holds_cleaned",{count:cleaned.length});
+    } catch(error) { writeDiagnostic(console,"error","registration.cleanup_failed",errorDiagnostic(error)); }
+  },15*60*1000);
 }
-
-start().catch((error) => {
-  console.error("Failed to start server", error);
-  process.exit(1);
-});
+start().catch((error)=>fatal(error,"process.startup_failed"));

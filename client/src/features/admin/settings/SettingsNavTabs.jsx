@@ -1,9 +1,8 @@
 import React, { useCallback } from "react";
-import { Calendar, Bike, Trophy, Layers, Share2, Eye } from "lucide-react";
+import { Calendar, Trophy, Layers, Share2, Eye } from "lucide-react";
 
 export const SETTINGS_TABS = [
   { id: "logistics", label: "Event & Registrations", icon: Calendar },
-  { id: "categories", label: "Race Categories & Pricing", icon: Bike },
   { id: "prizes", label: "Prize Pool & Rider Kit", icon: Trophy },
   { id: "visuals", label: "Hero & Visuals", icon: Layers },
   { id: "social", label: "Social Media Links", icon: Share2 },

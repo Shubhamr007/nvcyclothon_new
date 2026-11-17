@@ -1,4 +1,5 @@
-import { configureStore } from "@reduxjs/toolkit";
+import { createSessionBoundaryMiddleware } from "./sessionBoundary";
+import { configureStore, combineReducers } from "@reduxjs/toolkit";
 import membersReducer from "./slices/membersSlice";
 import delegationsReducer from "./slices/delegationsSlice";
 import volunteersReducer from "./slices/volunteersSlice";
@@ -10,8 +11,7 @@ import participantsReducer from "./slices/participantsSlice";
 import communityReducer from "./slices/communitySlice";
 import settingsReducer from "./slices/settingsSlice";
 
-export const store = configureStore({
-  reducer: {
+const domainReducer = combineReducers({
     auth: authReducer,
     members: membersReducer,
     delegations: delegationsReducer,
@@ -22,7 +22,11 @@ export const store = configureStore({
     participants: participantsReducer,
     community: communityReducer,
     settings: settingsReducer,
-  },
+});
+
+export const store = configureStore({
+  reducer: (state, action) => domainReducer(action.type === 'auth/clearAccessToken' ? undefined : state, action),
+  middleware: (getDefault) => getDefault().concat(createSessionBoundaryMiddleware()),
   devTools: process.env.NODE_ENV !== "production",
 });
 

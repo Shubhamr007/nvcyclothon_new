@@ -46,7 +46,7 @@ export function RevenueChannelTab({
       {items.map((item) => (
         <div
           key={item.id}
-          className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs"
+          className="ops-revenue-row flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs"
         >
           <button
             type="button"
@@ -74,7 +74,7 @@ export function RevenueChannelTab({
             value={item.name || ""}
             onChange={(e) => onUpdateItem(item.id, "name", e.target.value)}
             aria-label={`Partner name for ${item.name}`}
-            className={`flex-1 rounded-lg border border-slate-200 hover:border-slate-300 bg-white ${ringFocusClass} px-2.5 py-1 text-xs text-slate-900 font-bold focus:outline-none`}
+            className={`min-w-0 flex-1 rounded-lg border border-slate-200 hover:border-slate-300 bg-white ${ringFocusClass} px-2.5 py-1 text-xs text-slate-900 font-bold focus:outline-none`}
           />
           <div className="flex items-center gap-2 font-mono">
             <span className="text-slate-600 font-extrabold text-xs">₹</span>
@@ -104,14 +104,14 @@ export function RevenueChannelTab({
         </div>
       ))}
 
-      <form onSubmit={handleAdd} className="flex gap-2 pt-1.5">
+      <form onSubmit={handleAdd} className="ops-revenue-add flex gap-2 pt-1.5">
         <input
           type="text"
           placeholder={placeholder}
           value={name}
           onChange={(e) => setName(e.target.value)}
           aria-label={placeholder}
-          className={`flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 font-medium ${ringFocusClass} focus:outline-none`}
+          className={`min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 font-medium ${ringFocusClass} focus:outline-none`}
         />
         <input
           type="number"

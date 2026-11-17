@@ -1,35 +1,16 @@
+import { watchJob } from '../../../api/watchJob';
 import { adminRequest, adminDownload } from "../../../api/http";
 import { fetchAdminJob } from "../../../api/jobs";
 
 async function pollJobProgress(jobId, adminKey, totalCount, labelPrefix, onProgress) {
-  let job = null;
-  for (let attempt = 0; attempt < 120; attempt++) {
-    await new Promise((r) => setTimeout(r, 600));
-    try {
-      job = await fetchAdminJob(adminKey, jobId);
-    } catch (err) {
-      console.warn("Poll job error:", err);
-      break;
-    }
-    if (!job) break;
-
-    const percent = job.progress || 0;
-    const current = Math.round((percent / 100) * totalCount);
-    onProgress?.({
-      current,
-      total: totalCount,
-      percent,
-      label:
-        job.status === "completed"
-          ? `${labelPrefix} completed successfully!`
-          : `${labelPrefix} in background: ${percent}%...`,
-    });
-
-    if (["completed", "failed", "cancelled"].includes(job.status)) {
-      break;
-    }
-  }
-  return job;
+  return watchJob({
+    jobId, readJob: (id) => fetchAdminJob(adminKey, id),
+    onProgress: (job) => {
+      const percent = job.progress || 0;
+      onProgress?.({ current: Math.round(percent / 100 * totalCount), total: totalCount, percent,
+        label: job.status === 'completed' ? `${labelPrefix} completed successfully!` : `${labelPrefix} in background: ${percent}%...` });
+    },
+  });
 }
 
 /**

@@ -1,6 +1,11 @@
+const { paymentNeedsReview } = require("../services/registrationPayment");
+const { transactionContext, getTransaction } = require("../services/adminAudit");
+const { assertRegistrationTransition } = require("../services/registrationTransitions");
+const { parseVisitorRange, buildVisitorAnalytics } = require("../services/visitorAnalytics");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { Pool } = require("pg");
+const { planBibAssignments } = require("../services/bibNumbers");
 const {
   EARLY_BIRD_LIMIT,
   LAST_WEEK_START,
@@ -15,8 +20,11 @@ const {
 } = require("../errors");
 const { defaultSiteSettings, mergeSiteSettings } = require("./mockRepository");
 const { DEFAULT_EVENT_BUDGET, calculateFinancialTotals } = require("../services/defaultBudget");
+const { activeSeatCounts, buildRegistrationAvailability, effectiveEventCapacity, currentRegistrationPrice, mergeRaceCategories, PAYMENT_HOLD_MINUTES } = require("../services/registrationOperations");
 
 class PostgresRepository {
+  get pool() { return getTransaction(this) || this._pool; }
+  set pool(value) { this._pool = value; }
   constructor(config) {
     this.config = config;
     const poolConfig = {
@@ -506,6 +514,8 @@ class PostgresRepository {
     `;
 
     await this.pool.query(schemaSql);
+    await this.pool.query(require("../services/registrationEmailVerification").verificationSchema);
+    await this.pool.query("ALTER TABLE cyclothon_registrations ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ");
 
     await this.pool.query(
       "ALTER TABLE partner_applications ADD COLUMN IF NOT EXISTS application_number VARCHAR(64)"
@@ -756,6 +766,20 @@ class PostgresRepository {
     await this.pool.query(
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_cyclothon_payment_id_partial ON cyclothon_registrations (payment_id) WHERE payment_id IS NOT NULL"
     );
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS admin_browser_sessions (
+      token_hash CHAR(64) PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL
+    )`);
+
+    await require("./adminAccessSchema").initAdminAccessSchema(this,this.config);
+
+    await this.pool.query(`ALTER TABLE cyclothon_registrations ADD COLUMN IF NOT EXISTS bib_number VARCHAR(8)`);
+    await this.pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_cyclothon_bib_number
+      ON cyclothon_registrations (bib_number) WHERE bib_number IS NOT NULL`);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS bib_number_counters (
+      ride_category VARCHAR(100) PRIMARY KEY,
+      last_value INTEGER NOT NULL DEFAULT 0 CHECK (last_value BETWEEN 0 AND 999)
+    )`);
+
     await this.pool.query(
       "CREATE UNIQUE INDEX IF NOT EXISTS uq_cyclothon_checkin_token_partial ON cyclothon_registrations (checkin_token) WHERE checkin_token IS NOT NULL"
     );
@@ -840,9 +864,13 @@ class PostgresRepository {
     );
   }
 
+  async auditSnapshot(method,args) {
+    return require('../services/adminAuditSnapshot').auditSnapshot(this,method,args);
+  }
+
   async getAdminUser(username) {
     const result = await this.pool.query(
-      "SELECT username, password_hash, active FROM admin_users WHERE username = $1 LIMIT 1",
+      "SELECT id, username, password_hash, active, role FROM admin_users WHERE username = $1 LIMIT 1",
       [username]
     );
     return result.rows[0] || null;
@@ -871,10 +899,12 @@ class PostgresRepository {
   }
 
   async withTransaction(work) {
-    const client = await this.pool.connect();
+    const current = getTransaction(this);
+    if (current) return work(current);
+    const client = await this._pool.connect();
     try {
       await client.query("BEGIN");
-      const result = await work(client);
+      const result = await transactionContext.run({repository:this,client}, () => work(client));
       await client.query("COMMIT");
       return result;
     } catch (error) {
@@ -1105,32 +1135,23 @@ class PostgresRepository {
     return Array.from(grouped.values());
   }
 
-  calculateFeeChoice(now, rideCategory, activeCategoryCount, activeRegistrationCount, eventDate = "2026-11-22", customCategories = null, customEarlyBirdLimit = null, customEarlyBirdEnabled = null) {
+  calculateFeeChoice(now, rideCategory, activeCategoryCount, activeRegistrationCount, eventDate = "2026-11-22", customCategories = null, customEarlyBirdLimit = null, customEarlyBirdEnabled = null, eventCapacity = null, paidRegistrationCount = activeRegistrationCount) {
     const categories = customCategories || RACE_CATEGORIES;
     const category = categories[rideCategory] || RACE_CATEGORIES[rideCategory];
+    if (!category) throw new ValidationError("Select a valid race category");
+    if (activeRegistrationCount >= (eventCapacity || effectiveEventCapacity({ race_categories: categories }))) {
+      throw new ConflictError("Event capacity is full", "EVENT_CAPACITY_REACHED");
+    }
     if (activeCategoryCount >= category.capacity) {
       throw new ConflictError(`${rideCategory} is full`);
     }
-    if (rideCategory === "Kid-o-thon") {
-      return category.regular;
-    }
-    const lastWeekStart = new Date(`${eventDate}T00:00:00.000Z`);
-    lastWeekStart.setUTCDate(lastWeekStart.getUTCDate() - 7);
-    if (now >= lastWeekStart) {
-      return category.last_week;
-    }
-
-    const isEarlyBirdActive = typeof customEarlyBirdEnabled === "boolean"
-      ? customEarlyBirdEnabled
-      : true;
-    if (!isEarlyBirdActive) {
-      return category.regular;
-    }
-
-    const earlyBirdThreshold = typeof customEarlyBirdLimit === "number" ? customEarlyBirdLimit : EARLY_BIRD_LIMIT;
-    return activeRegistrationCount < earlyBirdThreshold
-      ? category.early_bird
-      : category.regular;
+    const price = currentRegistrationPrice({
+      now, eventDate, categoryName: rideCategory, category,
+      earlyBirdEnabled: typeof customEarlyBirdEnabled === "boolean" ? customEarlyBirdEnabled : true,
+      earlyBirdLimit: typeof customEarlyBirdLimit === "number" ? customEarlyBirdLimit : EARLY_BIRD_LIMIT,
+      occupiedCount: paidRegistrationCount,
+    });
+    return price?.amount_paise;
   }
 
   generateCheckinToken() {
@@ -1140,15 +1161,13 @@ class PostgresRepository {
   async createCyclothonRegistration(payload, options) {
     return this.withTransaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(20261018)");
-
-      // Remove any stale unpaid pending registration for this email so the user can retry
-      await client.query(
-        `DELETE FROM cyclothon_registrations
-         WHERE lower(email) = lower($1)
-           AND status = 'pending'
-           AND payment_status = 'pending'`,
-        [payload.email]
-      );
+      // Read authoritative Admin settings after acquiring the same lock used by Admin updates.
+      const settings = await this.getSiteSettings();
+      if (!settings.registration_open) throw new ValidationError("Registration is currently closed");
+      require("../services/validation").validateCategoryAge(payload, settings.race_categories);
+      options = { ...options, eventDate: settings.event_date, raceCategories: settings.race_categories,
+        earlyBirdLimit: settings.early_bird_limit, earlyBirdEnabled: settings.early_bird_enabled !== false,
+        eventCapacity: settings.event_capacity };
 
       const duplicate = await client.query(
         `SELECT id
@@ -1161,22 +1180,26 @@ class PostgresRepository {
         throw new ConflictError("This email is already registered for NV Cyclothon");
       }
 
+      if (options.emailVerificationRequired) await require("../services/registrationEmailVerification").consumeVerification(this, payload.email_verification_token, payload.email);
       const categoryCountResult = await client.query(
         `SELECT COUNT(*)::int AS count
          FROM cyclothon_registrations
          WHERE ride_category = $1
-           AND status <> 'cancelled'`,
+           AND status <> 'cancelled'
+           AND (payment_status = 'paid' OR (payment_status = 'pending' AND created_at >= NOW() - INTERVAL '${PAYMENT_HOLD_MINUTES} minutes'))`,
         [payload.ride_category]
       );
       const categoryCount = categoryCountResult.rows[0].count;
 
       const activeCountResult = await client.query(
-        `SELECT COUNT(*)::int AS count
+        `SELECT COUNT(*)::int AS count,
+                COUNT(*) FILTER (WHERE payment_status = 'paid')::int AS paid_count
          FROM cyclothon_registrations
          WHERE status <> 'cancelled'
-           AND payment_status = 'paid'`
+           AND (payment_status = 'paid' OR (payment_status = 'pending' AND created_at >= NOW() - INTERVAL '${PAYMENT_HOLD_MINUTES} minutes'))`
       );
       const activeCount = activeCountResult.rows[0].count;
+      const paidCount = activeCountResult.rows[0].paid_count;
 
       const fee = this.calculateFeeChoice(
         new Date(),
@@ -1186,7 +1209,9 @@ class PostgresRepository {
         options.eventDate,
         options.raceCategories,
         options.earlyBirdLimit,
-        options.earlyBirdEnabled
+        options.earlyBirdEnabled,
+        options.eventCapacity,
+        paidCount
       );
 
       if (payload.expected_fee_paise !== undefined && payload.expected_fee_paise !== null) {
@@ -1222,15 +1247,15 @@ class PostgresRepository {
              $14, $15, TRUE, TRUE,
              $16, $17, $18, $19,
              $20, $21, $22, $23, $24,
-             $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, 'nvc-2026-1',
+             $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, 'nvc-2026-2',
              CASE WHEN $4 < 18 THEN 'participant-provided' ELSE 'not-applicable' END
            )
-            RETURNING id, full_name, email, phone, age, city, address_line1, address_line2, state, postal_code, gender, ride_category,
+            RETURNING id, full_name, email, email_verified_at, phone, age, city, address_line1, address_line2, state, postal_code, gender, ride_category,
                       organization_type, organization_name,
                       emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                       status, registration_fee_paise, payment_status, payment_order_id,
                       payment_id, payment_signature, payment_provider, payment_verified_at,
-                      checkin_token, checked_in_at, checked_in_by, checkin_method,
+                      bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                       checkin_device, batch_name, created_at,
                       whatsapp_use_primary, whatsapp_number, preferred_whatsapp_number,
                       whatsapp_opt_in, whatsapp_consent_at,
@@ -1289,11 +1314,15 @@ class PostgresRepository {
         throw error;
       }
 
+      if (options.emailVerificationRequired) {
+        const verified = await client.query("UPDATE cyclothon_registrations SET email_verified_at=NOW() WHERE id=$1 RETURNING email_verified_at", [registration.id]);
+        registration.email_verified_at = verified.rows[0].email_verified_at;
+      }
       let checkout = null;
       if (options.paymentEnabled) {
         const order = await options.createPaymentOrder({
           amountPaise: registration.registration_fee_paise,
-          receipt: `cyclothon-${registration.id}`,
+          receipt: `cyclothon-${crypto.randomUUID()}`,
           registration,
         });
         const updateResult = await client.query(
@@ -1301,11 +1330,11 @@ class PostgresRepository {
            SET payment_order_id = $1,
                payment_provider = 'cashfree'
            WHERE id = $2
-           RETURNING id, full_name, email, phone, age, city, gender, ride_category,
+           RETURNING id, full_name, email, email_verified_at, phone, age, city, gender, ride_category,
                      emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                      status, registration_fee_paise, payment_status,
                      payment_order_id, payment_id, payment_signature, payment_provider, payment_verified_at,
-                     checkin_token, checked_in_at, checked_in_by, checkin_method,
+                     bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                      checkin_device, batch_name, created_at,
                      whatsapp_use_primary, whatsapp_number, preferred_whatsapp_number,
                      whatsapp_opt_in, whatsapp_consent_at`,
@@ -1333,7 +1362,7 @@ class PostgresRepository {
               emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
               status, registration_fee_paise, payment_status,
               payment_order_id, payment_id, payment_signature, payment_provider, payment_verified_at,
-              checkin_token, checked_in_at, checked_in_by, checkin_method,
+              bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
               checkin_device, created_at,
               whatsapp_use_primary, whatsapp_number, preferred_whatsapp_number,
               whatsapp_opt_in, whatsapp_consent_at
@@ -1346,12 +1375,13 @@ class PostgresRepository {
 
   async verifyCyclothonPayment(registrationId, payload, expectedSignature) {
     return this.withTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(20261018)");
       const registrationResult = await client.query(
         `SELECT id, full_name, email, phone, age, city, gender, ride_category,
                 emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                 status, registration_fee_paise, payment_status,
                 payment_order_id, payment_id, payment_signature, payment_provider, payment_verified_at,
-                checkin_token, checked_in_at, checked_in_by, checkin_method,
+                bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                 checkin_device, created_at,
                 whatsapp_use_primary, whatsapp_number, preferred_whatsapp_number,
                 whatsapp_opt_in, whatsapp_consent_at
@@ -1373,14 +1403,6 @@ class PostgresRepository {
       const paymentId = payload.payment_id;
       const signature = payload.signature || payload.payment_signature;
 
-      if (registration.payment_status === "paid") {
-        const existingPaymentId = registration.payment_id;
-        if (existingPaymentId === paymentId) {
-          return registration;
-        }
-        throw new ConflictError("This registration has already been paid");
-      }
-
       if (orderId !== existingOrderId) {
         throw new ValidationError("Payment order does not match this registration");
       }
@@ -1389,11 +1411,23 @@ class PostgresRepository {
         throw new ValidationError("Payment signature verification failed");
       }
 
+      if (registration.payment_status === "paid") {
+        const existingPaymentId = registration.payment_id;
+        if (existingPaymentId === paymentId) {
+          return { ...registration, payment_just_verified: false };
+        }
+        throw new ConflictError("This registration has already been paid");
+      }
+
+
+      const settings = await this.getSiteSettings();
+      const others = await client.query("SELECT ride_category, status, payment_status, created_at FROM cyclothon_registrations WHERE id <> $1", [registrationId]);
+      const needsReview = paymentNeedsReview(registration, settings, others.rows);
       try {
         const updated = await client.query(
           `UPDATE cyclothon_registrations
            SET payment_status = 'paid',
-               status = CASE WHEN status = 'pending' THEN 'approved' ELSE status END,
+               status = CASE WHEN $7 THEN 'cancelled' WHEN status = 'pending' THEN 'approved' ELSE status END,
                payment_id = $1,
                payment_signature = $2,
                payment_provider = 'cashfree',
@@ -1402,18 +1436,18 @@ class PostgresRepository {
                cashfree_payment_time = $4,
                payment_method = $5
            WHERE id = $6
-           RETURNING id, full_name, email, phone, age, city, gender, ride_category,
+           RETURNING id, full_name, email, email_verified_at, phone, age, city, gender, ride_category,
                      emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                      status, registration_fee_paise, payment_status,
                      payment_order_id, payment_id, payment_bank_reference, payment_method, cashfree_payment_time,
                      payment_signature, payment_provider, payment_verified_at,
-                     checkin_token, checked_in_at, checked_in_by, checkin_method,
+                     bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                      checkin_device, created_at,
                      whatsapp_use_primary, whatsapp_number, preferred_whatsapp_number,
                      whatsapp_opt_in, whatsapp_consent_at`,
-          [paymentId, signature, payload.bank_reference || null, payload.payment_time || null, payload.payment_method || null, registrationId]
+          [paymentId, signature, payload.bank_reference || null, payload.payment_time || null, payload.payment_method || null, registrationId, needsReview]
         );
-        return updated.rows[0];
+        return { ...updated.rows[0], payment_just_verified: true };
       } catch (error) {
         if (error.code === "23505") {
           throw new ConflictError("This payment has already been recorded");
@@ -1424,24 +1458,96 @@ class PostgresRepository {
   }
 
   async markCyclothonPaymentFromWebhook({ orderId, paymentId, bankReference, paymentTime, paymentMethod }) {
-    const result = await this.pool.query(
-      `UPDATE cyclothon_registrations
-       SET payment_status = 'paid',
-           status = CASE WHEN status = 'pending' THEN 'approved' ELSE status END,
-           payment_id = COALESCE(payment_id, $2),
-           payment_provider = 'cashfree',
-           payment_verified_at = COALESCE(payment_verified_at, NOW()),
-           payment_bank_reference = COALESCE(payment_bank_reference, $3),
-           cashfree_payment_time = COALESCE(cashfree_payment_time, $4),
-           payment_method = COALESCE(payment_method, $5)
-       WHERE payment_order_id = $1
-       RETURNING *`,
-      [orderId, paymentId, bankReference || null, paymentTime || null, paymentMethod || null]
-    );
-    if (result.rows.length === 0) {
-      throw new NotFoundError("Payment registration not found");
+    const registration = await this.getRegistrationByOrderId(orderId);
+    if (!registration) throw new NotFoundError("Payment registration not found");
+    return this.verifyCyclothonPayment(registration.id, { order_id: orderId, payment_id: paymentId,
+      signature: "cashfree-signed-webhook", bank_reference: bankReference,
+      payment_time: paymentTime, payment_method: paymentMethod }, "cashfree-signed-webhook");
+  }
+
+  async createAdminBrowserSession(tokenHash, expiresAt, username = this.config.adminUsername) {
+    await this.pool.query('DELETE FROM admin_browser_sessions WHERE expires_at <= NOW()');
+    await this.pool.query('INSERT INTO admin_browser_sessions (token_hash, expires_at, username) VALUES ($1, $2, $3)', [tokenHash, expiresAt, username]);
+  }
+
+  async getAdminBrowserSession(tokenHash) {
+    const { rows } = await this.pool.query(`SELECT s.expires_at, u.id AS user_id, u.username, u.role, u.active FROM admin_browser_sessions s JOIN admin_users u ON u.username=s.username WHERE s.token_hash=$1 AND s.expires_at > NOW()`, [tokenHash]);
+    return rows[0] || null;
+  }
+
+  async deleteAdminBrowserSession(tokenHash) {
+    await this.pool.query('DELETE FROM admin_browser_sessions WHERE token_hash = $1', [tokenHash]);
+  }
+
+  async assignBibNumbers(ids) {
+    return this.withTransaction(async (client) => {
+      // All API instances share this transaction lock. Never reset or reuse issued numbers.
+      await client.query('SELECT pg_advisory_xact_lock(260011)');
+      const { rows } = await client.query(`SELECT id, ride_category, payment_status, status, bib_number
+        FROM cyclothon_registrations WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [ids]);
+      const counters = await client.query('SELECT ride_category, last_value FROM bib_number_counters');
+      const issued = await client.query('SELECT ride_category, bib_number FROM cyclothon_registrations WHERE bib_number IS NOT NULL');
+      const plan = planBibAssignments(rows, ids,
+        Object.fromEntries(counters.rows.map((r) => [r.ride_category, r.last_value])), issued.rows);
+      if (plan.updates.length) {
+        await client.query(`UPDATE cyclothon_registrations AS r SET bib_number = incoming.bib
+          FROM unnest($1::int[], $2::varchar[]) AS incoming(id, bib) WHERE r.id = incoming.id`,
+          [plan.updates.map((r) => r.id), plan.updates.map((r) => r.bib_number)]);
+        for (const [category, value] of Object.entries(plan.counters)) {
+          await client.query(`INSERT INTO bib_number_counters (ride_category, last_value) VALUES ($1, $2)
+            ON CONFLICT (ride_category) DO UPDATE SET last_value = GREATEST(bib_number_counters.last_value, EXCLUDED.last_value)`, [category, value]);
+        }
+      }
+      const { updates, counters: ignored, ...result } = plan;
+      return result;
+    });
+  }
+
+  async getAiAnalytics() {
+    const { rows } = await this.pool.query(`SELECT
+      COUNT(*)::int AS total_registrations,
+      COUNT(*) FILTER (WHERE status = 'approved')::int AS approved_registrations,
+      COUNT(*) FILTER (WHERE status = 'checked_in' OR checked_in_at IS NOT NULL)::int AS checked_in_registrations,
+      COUNT(*) FILTER (WHERE payment_status = 'paid')::int AS paid_registrations,
+      COALESCE(SUM(registration_fee_paise) FILTER (WHERE payment_status = 'paid'), 0)::float8 AS total_revenue_paise,
+      COALESCE((SELECT json_object_agg(ride_category, count) FROM
+        (SELECT ride_category, COUNT(*)::int AS count FROM cyclothon_registrations GROUP BY ride_category) routes), '{}'::json) AS registrations_by_route
+      FROM cyclothon_registrations`);
+    return rows[0];
+  }
+
+  async getAiParticipantPage(filters = {}) {
+    const params = [];
+    const clauses = [];
+    const add = (sql, value) => { params.push(value); clauses.push(sql.replace('?', '$' + params.length)); };
+    if (filters.id) add('id = ?', filters.id);
+    if (filters.bib) add('bib_number = ?', filters.bib);
+    if (filters.route) add('ride_category = ?', filters.route);
+    if (filters.status) add('status = ?', filters.status);
+    if (filters.payment === 'paid') clauses.push("payment_status = 'paid'");
+    if (filters.payment === 'unpaid') clauses.push("payment_status IS DISTINCT FROM 'paid'");
+    if (typeof filters.checkedIn === 'boolean') clauses.push(filters.checkedIn
+      ? "(status = 'checked_in' OR checked_in_at IS NOT NULL)"
+      : "(status IS DISTINCT FROM 'checked_in' AND checked_in_at IS NULL)");
+    if (filters.search) {
+      params.push('%' + String(filters.search).replace(/[\\%_]/g, '\\$&') + '%');
+      const n = '$' + params.length;
+      if (['full_name', 'email', 'city'].includes(filters.searchField)) {
+        clauses.push(`${filters.searchField} ILIKE ${n}`);
+      } else clauses.push(`(full_name ILIKE ${n} OR email ILIKE ${n} OR city ILIKE ${n})`);
     }
-    return result.rows[0];
+    const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+    const limit = Math.min(50, Math.max(1, Number(filters.limit) || 20));
+    const offset = Math.min(200000, Math.max(0, Number(filters.offset) || 0));
+    // One statement keeps the total and page on the same PostgreSQL snapshot, even for an empty page.
+    const result = await this.pool.query(`WITH matching AS (
+      SELECT id, bib_number, full_name, ride_category, status, payment_status, checked_in_at, city, created_at
+      FROM cyclothon_registrations ${where}
+    ), page AS (SELECT * FROM matching ORDER BY created_at DESC, id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2})
+    SELECT (SELECT COUNT(*)::int FROM matching) AS total,
+           COALESCE((SELECT json_agg(page) FROM page), '[]'::json) AS items`, [...params, limit, offset]);
+    const { total, items } = result.rows[0];
+    return { total, items, limit, offset, truncated: offset + items.length < total, filters };
   }
 
   async listRegistrations(filters = {}) {
@@ -1468,12 +1574,13 @@ class PostgresRepository {
       const digits = trimmedSearch.replace(/\D+/g, "");
 
       if (isNum && trimmedSearch.length <= 6) {
-        conditions.push(`(cr.id = $${paramIndex} OR (cr.phone IS NOT NULL AND cr.phone LIKE $${paramIndex + 1}))`);
-        params.push(idCandidate, `%${digits}%`);
-        paramIndex += 2;
+        conditions.push(`(cr.id = $${paramIndex} OR (cr.phone IS NOT NULL AND cr.phone LIKE $${paramIndex + 1}) OR cr.bib_number = $${paramIndex + 2})`);
+        params.push(idCandidate, `%${digits}%`, trimmedSearch.toUpperCase());
+        paramIndex += 3;
       } else {
         conditions.push(`(
           lower(cr.full_name) LIKE $${paramIndex} OR
+          lower(cr.bib_number) LIKE $${paramIndex} OR
           lower(cr.email) LIKE $${paramIndex} OR
           lower(cr.city) LIKE $${paramIndex} OR
           ($${paramIndex + 1}::int IS NOT NULL AND cr.id = $${paramIndex + 1}) OR
@@ -1496,7 +1603,7 @@ class PostgresRepository {
     }
 
     const query = `
-      SELECT cr.id, cr.full_name, cr.email, cr.phone, cr.age, cr.city, cr.address_line1, cr.address_line2, cr.state, cr.postal_code, cr.gender, cr.ride_category,
+      SELECT cr.id, cr.bib_number, cr.full_name, cr.email, cr.email_verified_at, cr.phone, cr.age, cr.city, cr.address_line1, cr.address_line2, cr.state, cr.postal_code, cr.gender, cr.ride_category,
              cr.organization_type, cr.organization_name,
              cr.emergency_contact, cr.t_shirt_size, cr.waiver_accepted, cr.privacy_accepted,
              cr.status, cr.registration_fee_paise, cr.payment_status, cr.payment_order_id,
@@ -1559,6 +1666,7 @@ class PostgresRepository {
                SELECT id FROM cyclothon_registrations
                WHERE id = ANY($1::int[])
                  AND payment_status <> 'paid'
+                 AND payment_order_id IS NULL
                  AND status NOT IN ('approved', 'checked_in')
              )`,
           [uniqueIds]
@@ -1567,6 +1675,7 @@ class PostgresRepository {
           `DELETE FROM cyclothon_registrations
            WHERE id = ANY($1::int[])
              AND payment_status <> 'paid'
+                 AND payment_order_id IS NULL
              AND status NOT IN ('approved', 'checked_in')
            RETURNING id`,
           [uniqueIds]
@@ -1650,12 +1759,12 @@ class PostgresRepository {
 
   async getRegistrationById(registrationId) {
     const result = await this.pool.query(
-      `SELECT id, full_name, email, phone, age, city, address_line1, address_line2, state, postal_code, gender, ride_category,
+      `SELECT id, full_name, email, email_verified_at, phone, age, city, address_line1, address_line2, state, postal_code, gender, ride_category,
               organization_type, organization_name,
               emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
               status, registration_fee_paise, payment_status, payment_order_id,
               payment_id, payment_signature, payment_provider, payment_verified_at,
-              checkin_token, checked_in_at, checked_in_by, checkin_method,
+              bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
               checkin_device, batch_name, created_at,
               guardian_name, guardian_relationship, guardian_email, guardian_phone,
               guardian_consent_accepted, guardian_consent_at, media_consent_accepted,
@@ -1682,46 +1791,28 @@ class PostgresRepository {
   }
 
   async getRegistrationFollowupByTokenHash(tokenHash) {
-    const result = await this.pool.query(
-      `SELECT r.id, r.full_name, r.age, r.address_line1, r.address_line2, r.state, r.postal_code,
-              r.emergency_contact, r.guardian_name, r.guardian_relationship, r.guardian_email, r.guardian_phone
-       FROM registration_followup_tokens t
-       JOIN cyclothon_registrations r ON r.id = t.registration_id
-       WHERE t.token_hash = $1 AND t.expires_at > NOW() AND t.completed_at IS NULL
-       LIMIT 1`,
-      [tokenHash]
-    );
-    return result.rows[0] || null;
+    const result=await this.pool.query(`SELECT r.* FROM registration_followup_tokens t
+      JOIN cyclothon_registrations r ON r.id=t.registration_id
+      WHERE t.token_hash=$1 AND t.expires_at>NOW() AND t.completed_at IS NULL LIMIT 1`,[tokenHash]);
+    return result.rows[0] ? require("../services/registrationReview").registrationReview(result.rows[0]) : null;
   }
 
-  async submitRegistrationFollowup(tokenHash, payload) {
-    return this.withTransaction(async (client) => {
-      const token = await client.query(
-        `SELECT registration_id FROM registration_followup_tokens
-         WHERE token_hash = $1 AND expires_at > NOW() AND completed_at IS NULL FOR UPDATE`,
-        [tokenHash]
-      );
-      if (!token.rowCount) return null;
-      const registrationId = token.rows[0].registration_id;
-      const updated = await client.query(
-        `UPDATE cyclothon_registrations SET address_line1 = $1, address_line2 = $2,
-           state = $3, postal_code = $4, emergency_contact = $5,
-           guardian_name = CASE WHEN age < 18 THEN $6 ELSE NULL END,
-           guardian_relationship = CASE WHEN age < 18 THEN $7 ELSE NULL END,
-           guardian_email = CASE WHEN age < 18 THEN $8 ELSE NULL END,
-           guardian_phone = CASE WHEN age < 18 THEN $9 ELSE NULL END,
-           guardian_consent_accepted = CASE WHEN age < 18 THEN guardian_consent_accepted ELSE FALSE END,
-           registration_details_completed_at = NOW()
-         WHERE id = $10 RETURNING id`,
-        [payload.address_line1, payload.address_line2 || null, payload.state, payload.postal_code,
-          payload.emergency_contact, payload.guardian_name || null, payload.guardian_relationship || null,
-          payload.guardian_email || null, payload.guardian_phone || null, registrationId]
-      );
-      await client.query(
-        `UPDATE registration_followup_tokens SET completed_at = NOW() WHERE registration_id = $1`,
-        [registrationId]
-      );
-      return updated.rows[0] || null;
+  async submitRegistrationFollowup(tokenHash,payload) {
+    return this.withTransaction(async client=>{
+      const token=await client.query(`SELECT registration_id FROM registration_followup_tokens
+        WHERE token_hash=$1 AND expires_at>NOW() AND completed_at IS NULL FOR UPDATE`,[tokenHash]);
+      if(!token.rowCount) return null;
+      const registrationId=token.rows[0].registration_id;
+      const current=await client.query('SELECT * FROM cyclothon_registrations WHERE id=$1 FOR UPDATE',[registrationId]);
+      if(!current.rowCount) return null;
+      const patch=require("../services/registrationReview").reviewPatch(current.rows[0],payload);
+      // Keys come exclusively from the internal whitelist, never request field names.
+      const entries=Object.entries(patch);
+      const assignments=entries.map(([key],index)=>`"${key}"=$${index+1}`);
+      await client.query(`UPDATE cyclothon_registrations SET ${assignments.length?assignments.join(',')+',':''}
+        registration_details_completed_at=NOW() WHERE id=$${entries.length+1}`,[...entries.map(([,value])=>value),registrationId]);
+      await client.query('UPDATE registration_followup_tokens SET completed_at=NOW() WHERE registration_id=$1',[registrationId]);
+      return {id:registrationId};
     });
   }
 
@@ -1767,19 +1858,24 @@ class PostgresRepository {
   }
 
   async updateRegistrationStatus(registrationId, status) {
-    const result = await this.pool.query(
+    return this.withTransaction(async (client) => {
+    const current = await client.query("SELECT id, status, payment_status, checked_in_at FROM cyclothon_registrations WHERE id = $1 FOR UPDATE", [registrationId]);
+    if (!current.rows.length) return null;
+    assertRegistrationTransition(current.rows[0], status);
+    const result = await client.query(
       `UPDATE cyclothon_registrations
        SET status = $1
        WHERE id = $2
-       RETURNING id, full_name, email, phone, age, city, gender, ride_category,
+       RETURNING id, full_name, email, email_verified_at, phone, age, city, gender, ride_category,
                  emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                  status, registration_fee_paise, payment_status, payment_order_id,
                  payment_id, payment_signature, payment_provider, payment_verified_at,
-                 checkin_token, checked_in_at, checked_in_by, checkin_method,
+                 bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                  checkin_device, created_at`,
       [status, registrationId]
     );
     return result.rows[0] || null;
+    });
   }
 
   async updateGuardianConsent(registrationId, payload) {
@@ -1803,16 +1899,18 @@ class PostgresRepository {
   }
 
   async bulkUpdateRegistrationStatus(registrationIds, status) {
+    return this.withTransaction(async (client) => {
     const ids = [...new Set(registrationIds)].sort((a, b) => a - b);
-    const foundRows = await this.pool.query(
-      `SELECT id
+    const foundRows = await client.query(
+      `SELECT id, status, payment_status, checked_in_at
        FROM cyclothon_registrations
-       WHERE id = ANY($1::int[])`,
+       WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`,
       [ids]
     );
+    foundRows.rows.forEach(row => assertRegistrationTransition(row,status));
     const foundIds = new Set(foundRows.rows.map((item) => item.id));
 
-    const updateResult = await this.pool.query(
+    const updateResult = await client.query(
       `UPDATE cyclothon_registrations
        SET status = $1
        WHERE id = ANY($2::int[])`,
@@ -1823,6 +1921,7 @@ class PostgresRepository {
       updated: updateResult.rowCount,
       missing_ids: ids.filter((id) => !foundIds.has(id)),
     };
+    });
   }
 
   async bulkAssignCyclothonBatch(registrationIds, batchName) {
@@ -1860,7 +1959,13 @@ class PostgresRepository {
       return [];
     }
 
-    const idCandidate = Number.parseInt(trimmed, 10);
+    if (/^(?:[136]\d{3}|K\d{3})$/i.test(trimmed)) {
+      const exact = await this.pool.query(`SELECT id, bib_number, full_name, email, phone, city, ride_category,
+        status, payment_status, checked_in_at, checked_in_by, checkin_method, payment_verified_at, batch_name, created_at
+        FROM cyclothon_registrations WHERE bib_number = $1 LIMIT 1`, [trimmed.toUpperCase()]);
+      if (exact.rowCount) return exact.rows;
+    }
+    const idCandidate = Number.parseInt(trimmed.replace(/^#/, ''), 10);
     const isStrictNumeric = /^\d+$/.test(trimmed);
     const idFilter = Number.isInteger(idCandidate) && idCandidate > 0 && idCandidate <= 2147483647 ? idCandidate : null;
     const fuzzy = `%${trimmed.toLowerCase()}%`;
@@ -1873,7 +1978,7 @@ class PostgresRepository {
     if (isStrictNumeric && idFilter && trimmed.length <= 6) {
       // Fast path: Exact ID / bib lookup (Primary key index scan: < 0.2ms)
       querySql = `
-        SELECT id, full_name, email, phone, city, ride_category, status,
+        SELECT id, bib_number, full_name, email, phone, city, ride_category, status,
                payment_status, checked_in_at, checked_in_by, checkin_method,
                payment_verified_at, batch_name, created_at
         FROM cyclothon_registrations
@@ -1886,7 +1991,7 @@ class PostgresRepository {
     } else if (isStrictNumeric && phoneFilter) {
       // Fast path: Phone search (using indexed phone column)
       querySql = `
-        SELECT id, full_name, email, phone, city, ride_category, status,
+        SELECT id, bib_number, full_name, email, phone, city, ride_category, status,
                payment_status, checked_in_at, checked_in_by, checkin_method,
                payment_verified_at, batch_name, created_at
         FROM cyclothon_registrations
@@ -1899,7 +2004,7 @@ class PostgresRepository {
     } else {
       // General multi-column search
       querySql = `
-        SELECT id, full_name, email, phone, city, ride_category, status,
+        SELECT id, bib_number, full_name, email, phone, city, ride_category, status,
                payment_status, checked_in_at, checked_in_by, checkin_method,
                payment_verified_at, batch_name, created_at
         FROM cyclothon_registrations
@@ -1993,11 +2098,11 @@ class PostgresRepository {
            checkin_method = $2,
            checkin_device = $3
        WHERE id = $4
-       RETURNING id, full_name, email, phone, age, city, gender, ride_category,
+       RETURNING id, full_name, email, email_verified_at, phone, age, city, gender, ride_category,
                  emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                  status, registration_fee_paise, payment_status, payment_order_id,
                  payment_id, payment_signature, payment_provider, payment_verified_at,
-                 checkin_token, checked_in_at, checked_in_by, checkin_method,
+                 bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                  checkin_device, created_at`,
       [volunteerName, method, sourceDevice, registration.id]
     );
@@ -2025,7 +2130,7 @@ class PostgresRepository {
                 emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                 status, registration_fee_paise, payment_status, payment_order_id,
                 payment_id, payment_signature, payment_provider, payment_verified_at,
-                checkin_token, checked_in_at, checked_in_by, checkin_method,
+                bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                 checkin_device, batch_name, created_at
          FROM cyclothon_registrations
          WHERE checkin_token = $1
@@ -2049,7 +2154,7 @@ class PostgresRepository {
                 emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
                 status, registration_fee_paise, payment_status, payment_order_id,
                 payment_id, payment_signature, payment_provider, payment_verified_at,
-                checkin_token, checked_in_at, checked_in_by, checkin_method,
+                bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
                 checkin_device, batch_name, created_at
          FROM cyclothon_registrations
          WHERE id = $1
@@ -2072,7 +2177,7 @@ class PostgresRepository {
               emergency_contact, t_shirt_size, waiver_accepted, privacy_accepted,
               status, registration_fee_paise, payment_status, payment_order_id,
               payment_id, payment_signature, payment_provider, payment_verified_at,
-              checkin_token, checked_in_at, checked_in_by, checkin_method,
+              bib_number, checkin_token, checked_in_at, checked_in_by, checkin_method,
               checkin_device, batch_name, created_at
        FROM cyclothon_registrations
        WHERE id = ANY($1::int[])
@@ -2170,17 +2275,18 @@ class PostgresRepository {
     await this.pool.query("INSERT INTO page_visits (path, timezone, locale) VALUES ($1, $2, $3)", [payload.path, payload.timezone || null, payload.locale || null]);
   }
 
-  async getVisitorAnalytics() {
-    const [total, hourly, halfDay, daily, timezones] = await Promise.all([
-      this.pool.query("SELECT COUNT(*)::int AS count FROM page_visits"),
-      this.pool.query("SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC')::int AS hour, COUNT(*)::int AS count FROM page_visits GROUP BY hour ORDER BY hour"),
-      this.pool.query("SELECT CASE WHEN EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC') < 12 THEN '00:00–11:59' ELSE '12:00–23:59' END AS label, COUNT(*)::int AS count FROM page_visits GROUP BY label ORDER BY label"),
-      this.pool.query("SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count FROM page_visits WHERE created_at >= NOW() - INTERVAL '14 days' GROUP BY day ORDER BY day"),
-      this.pool.query("SELECT timezone, COUNT(*)::int AS count FROM page_visits WHERE timezone IS NOT NULL GROUP BY timezone ORDER BY count DESC LIMIT 8"),
-    ]);
-    const hourlyRows = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
-    for (const row of hourly.rows) hourlyRows[row.hour] = row;
-    return { total_visits: total.rows[0].count, hourly: hourlyRows, half_day: halfDay.rows, daily: daily.rows, timezones: timezones.rows };
+  async getVisitorAnalytics(query = {}) {
+    const range = parseVisitorRange(query);
+    const { rows } = await this.pool.query(
+      `SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+              EXTRACT(HOUR FROM created_at AT TIME ZONE 'UTC')::int AS hour,
+              timezone, COUNT(*)::int AS count
+       FROM page_visits
+       WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz
+       GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`,
+      [range.start, range.end]
+    );
+    return buildVisitorAnalytics(rows, range);
   }
 
   async listOffers() {
@@ -2583,7 +2689,7 @@ class PostgresRepository {
 
   async getSiteSettings() {
     const result = await this.pool.query(
-      "SELECT data, updated_at FROM site_settings WHERE id = 1"
+      "SELECT data, updated_at, updated_at::text AS revision FROM site_settings WHERE id = 1"
     );
     if (result.rows.length === 0) {
       const defaults = defaultSiteSettings();
@@ -2591,7 +2697,7 @@ class PostgresRepository {
         "INSERT INTO site_settings (id, data, updated_at) VALUES (1, $1, NOW()) ON CONFLICT (id) DO NOTHING",
         [defaults]
       );
-      return { ...defaults, updated_at: new Date().toISOString() };
+      return this.getSiteSettings();
     }
     const data = { ...result.rows[0].data };
     let dirty = false;
@@ -2630,11 +2736,60 @@ class PostgresRepository {
       data.race_categories = defaultSiteSettings().race_categories;
       dirty = true;
     }
+    const defaultPrizePool = defaultSiteSettings().prize_pool;
+    const savedPrizePool = data.prize_pool;
+    const hasUnconfiguredPrizePool = !savedPrizePool || (
+      savedPrizePool.enabled === false &&
+      savedPrizePool.title === "Ride for the podium." &&
+      !String(savedPrizePool.total || "").trim() &&
+      (!Array.isArray(savedPrizePool.prizes) || savedPrizePool.prizes.length === 0)
+    );
+    if (hasUnconfiguredPrizePool) {
+      data.prize_pool = defaultPrizePool;
+      dirty = true;
+    }
+
+    const prizeCategory = data.event_budget?.expense_categories?.find((category) => category.id === "prizes");
+    if (prizeCategory?.items?.some((item) => item.id === "pz-1" && item.label === "60 Km Road Challenge Podium (1st, 2nd, 3rd Cash)" && Number(item.amount) === 60000)) {
+      prizeCategory.items = [
+        { id: "pz-60-1", label: "60 Km Road Challenge — 1st Place", amount: 21000 },
+        { id: "pz-60-2", label: "60 Km Road Challenge — 2nd Place", amount: 10000 },
+        { id: "pz-60-3", label: "60 Km Road Challenge — 3rd Place", amount: 6000 },
+        ...prizeCategory.items.filter((item) => item.id !== "pz-1"),
+      ];
+      dirty = true;
+    }
+    const legacySampleRevenue = {
+      sponsorships: [
+        ["sp-1", "Title Sponsor (e.g. Hero / Decathlon)", 300000],
+        ["sp-2", "Powered-By Partner", 150000],
+        ["sp-3", "Hydration & Energy Partner (Red Bull / Fast&Up)", 75000],
+        ["sp-4", "Banking & Payment Partner", 50000],
+      ],
+      vendors: [
+        ["vn-1", "Sports Nutrition & Cycling Gear Expo (5 Stalls)", 35000],
+        ["vn-2", "Food & Beverage Pavilion (4 Stalls)", 20000],
+      ],
+      delegations: [["del-1", "Corporate Bulk Delegation (3 Companies)", 65000]],
+    };
+    for (const [channel, defaults] of Object.entries(legacySampleRevenue)) {
+      const savedItems = data.event_budget?.[channel];
+      if (!Array.isArray(savedItems)) continue;
+      const filteredItems = savedItems.filter((item) => !defaults.some(([id, name, amount]) =>
+        item.id === id && item.name === name && Number(item.amount) === amount
+      ));
+      if (filteredItems.length !== savedItems.length) {
+        data.event_budget[channel] = filteredItems;
+        dirty = true;
+      }
+    }
     if (dirty) {
-      await this.pool.query(
-        "UPDATE site_settings SET data = $1, updated_at = NOW() WHERE id = 1",
-        [data]
+      const migrated = await this.pool.query(
+        "UPDATE site_settings SET data = $1, updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 millisecond') WHERE id = 1 AND updated_at = $2 RETURNING updated_at",
+        [data, result.rows[0].revision]
       );
+      if (!migrated.rows.length) return this.getSiteSettings();
+      result.rows[0].updated_at = migrated.rows[0].updated_at;
     }
     if (this.config?.registrationOpen !== undefined) {
       data.registration_open = this.config.registrationOpen;
@@ -2658,16 +2813,26 @@ class PostgresRepository {
     };
   }
 
-  async updateSiteSettings(patch) {
-    const current = await this.getSiteSettings();
-    const next = mergeSiteSettings(current, patch || {});
-    await this.pool.query(
-      `INSERT INTO site_settings (id, data, updated_at)
-       VALUES (1, $1, NOW())
-       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
-      [next]
-    );
-    return next;
+  async mutateSiteSettings(mutate) {
+    // Normalize legacy settings before locking; reads use CAS so cannot clobber writers.
+    await this.getSiteSettings();
+    return this.withTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(20261018)");
+      const { rows } = await client.query("SELECT data, updated_at FROM site_settings WHERE id = 1 FOR UPDATE");
+      const current = { ...rows[0].data, updated_at:new Date(rows[0].updated_at).toISOString() };
+      const next = mutate(current);
+      delete next.updated_at;
+      const saved = await client.query(`UPDATE site_settings SET data = $1,
+        updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 millisecond') WHERE id = 1 RETURNING updated_at`, [next]);
+      return { ...next, updated_at:new Date(saved.rows[0].updated_at).toISOString() };
+    });
+  }
+
+  async updateSiteSettings(patch, expectedUpdatedAt = null) {
+    return this.mutateSiteSettings((current) => {
+      if (expectedUpdatedAt && current.updated_at !== expectedUpdatedAt) throw new ConflictError("Website settings changed. Your draft has been kept; reload and review the latest version before publishing.");
+      return mergeSiteSettings(current, patch || {});
+    });
   }
 
   async listVolunteerAccounts() {
@@ -2984,11 +3149,13 @@ class PostgresRepository {
   async listPartnerApplications(options = {}) {
     let status = null;
     let search = null;
+    let limit = null;
     if (typeof options === 'string') {
       status = options;
     } else if (options && typeof options === 'object') {
       status = options.status || null;
       search = options.search || null;
+      limit = Number.isInteger(Number(options.limit)) && Number(options.limit) > 0 ? Math.min(Number(options.limit), 100) : null;
     }
 
     const params = [];
@@ -3016,6 +3183,10 @@ class PostgresRepository {
     }
 
     sql += ' ORDER BY pa.created_at DESC';
+    if (limit) {
+      params.push(limit);
+      sql += ` LIMIT $${params.length}`;
+    }
     const result = await this.pool.query(sql, params);
     return result.rows;
   }
@@ -3087,14 +3258,14 @@ class PostgresRepository {
     return result.rows;
   }
 
-  async updatePartnerDeliverable(deliverableId, { status, notes }) {
+  async updatePartnerDeliverable(deliverableId, { status, notes, partnerId }) {
     const isCompleted = String(status).toUpperCase() === 'COMPLETED';
     const result = await this.pool.query(
       `UPDATE partner_deliverables
        SET status=$1, notes=COALESCE($2, notes),
-           completed_at = CASE WHEN $3::boolean THEN NOW() ELSE completed_at END
-       WHERE id=$4 RETURNING *`,
-      [status, notes || null, isCompleted, deliverableId]
+           completed_at = CASE WHEN $3::boolean THEN COALESCE(completed_at, NOW()) ELSE NULL END
+       WHERE id=$4 AND partner_id=$5 RETURNING *`,
+      [status, notes || null, isCompleted, deliverableId, partnerId]
     );
     return result.rows[0] || null;
   }
@@ -3152,11 +3323,13 @@ class PostgresRepository {
   async listVendorApplications(options = {}) {
     let status = null;
     let search = null;
+    let limit = null;
     if (typeof options === 'string') {
       status = options;
     } else if (options && typeof options === 'object') {
       status = options.status || null;
       search = options.search || null;
+      limit = Number.isInteger(Number(options.limit)) && Number(options.limit) > 0 ? Math.min(Number(options.limit), 100) : null;
     }
 
     const params = [];
@@ -3180,6 +3353,10 @@ class PostgresRepository {
     }
 
     sql += ' ORDER BY created_at DESC';
+    if (limit) {
+      params.push(limit);
+      sql += ` LIMIT $${params.length}`;
+    }
     const result = await this.pool.query(sql, params);
     return result.rows;
   }
@@ -3236,6 +3413,7 @@ class PostgresRepository {
       `DELETE FROM cyclothon_registrations
        WHERE status = 'pending'
          AND payment_status = 'pending'
+         AND payment_order_id IS NULL
          AND created_at < NOW() - INTERVAL '1 minute' * $1
        RETURNING id, email`,
       [ttlMinutes]
@@ -3254,18 +3432,105 @@ class PostgresRepository {
     return calculateFinancialTotals(regResult.rows, budget);
   }
 
-  async updateEventBudget(payload, expectedUpdatedAt = null) {
-    const settings = await this.getSiteSettings();
-    const currentBudget = settings.event_budget || DEFAULT_EVENT_BUDGET;
-    if (expectedUpdatedAt && currentBudget.updated_at && expectedUpdatedAt !== currentBudget.updated_at) {
-      throw new ConflictError("This budget was updated by another administrator. Reload before saving.");
-    }
-    const updatedBudget = {
-      ...currentBudget,
-      ...payload,
-      updated_at: new Date().toISOString(),
+  async getRegistrationOperations() {
+    const [settings, registrations] = await Promise.all([
+      this.getSiteSettings(),
+      this.pool.query(`
+        SELECT ride_category, status, payment_status, created_at
+        FROM cyclothon_registrations
+        WHERE status <> 'cancelled'
+          AND (payment_status = 'paid' OR (payment_status = 'pending' AND created_at >= NOW() - INTERVAL '${PAYMENT_HOLD_MINUTES} minutes'))
+      `),
+    ]);
+    const counts = activeSeatCounts(registrations.rows, new Date());
+    const normalizedSettings = {
+      ...settings,
+      event_capacity: effectiveEventCapacity(settings),
+      race_categories: mergeRaceCategories(settings.race_categories),
     };
-    await this.updateSiteSettings({ event_budget: updatedBudget });
+    return {
+      settings: {
+        event_capacity: normalizedSettings.event_capacity,
+        early_bird_limit: settings.early_bird_limit,
+        early_bird_enabled: settings.early_bird_enabled !== false,
+        event_date: settings.event_date,
+        race_categories: normalizedSettings.race_categories,
+      },
+      availability: buildRegistrationAvailability(normalizedSettings, counts),
+    };
+  }
+
+  async updateRegistrationOperations(patch) {
+    return this.withTransaction(async (client) => {
+      await client.query("SELECT pg_advisory_xact_lock(20261018)");
+      const settingsResult = await client.query("SELECT data FROM site_settings WHERE id = 1 FOR UPDATE");
+      const storedSettings = settingsResult.rows[0]?.data || null;
+      const currentSettings = storedSettings
+        ? mergeSiteSettings(defaultSiteSettings(), storedSettings)
+        : defaultSiteSettings();
+      if (!Number.isInteger(storedSettings?.event_capacity)) {
+        currentSettings.event_capacity = Object.values(currentSettings.race_categories || RACE_CATEGORIES)
+          .reduce((sum, category) => sum + Math.max(0, Number(category.capacity) || 0), 0);
+      }
+      const currentCategories = currentSettings.race_categories || RACE_CATEGORIES;
+      const categories = { ...currentCategories };
+      for (const [name, fields] of Object.entries(patch.race_categories || {})) {
+        if (!categories[name]) throw new ValidationError(`Unknown race category: ${name}`);
+        categories[name] = { ...categories[name], ...fields };
+      }
+      const nextSettings = mergeSiteSettings(currentSettings, {
+        ...patch,
+        race_categories: categories,
+      });
+      nextSettings.event_capacity = patch.event_capacity ?? effectiveEventCapacity(currentSettings);
+
+      const countResult = await client.query(`
+        SELECT ride_category, status, payment_status, created_at
+        FROM cyclothon_registrations
+        WHERE status <> 'cancelled'
+          AND (payment_status = 'paid' OR (payment_status = 'pending' AND created_at >= NOW() - INTERVAL '${PAYMENT_HOLD_MINUTES} minutes'))
+      `);
+      const counts = activeSeatCounts(countResult.rows, new Date());
+      if (nextSettings.event_capacity < counts.occupied) {
+        throw new ConflictError(`Event capacity cannot be lower than the ${counts.occupied} occupied places`);
+      }
+      for (const [name, category] of Object.entries(nextSettings.race_categories)) {
+        const occupied = counts.byCategory[name]?.occupied || 0;
+        if (category.capacity < occupied) {
+          throw new ConflictError(`${name} capacity cannot be lower than its ${occupied} occupied places`);
+        }
+        if (category.capacity > nextSettings.event_capacity) {
+          throw new ValidationError(`${name} capacity cannot exceed the event capacity`);
+        }
+      }
+
+      await client.query(
+        `INSERT INTO site_settings (id, data, updated_at)
+         VALUES (1, $1, NOW())
+         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+        [nextSettings]
+      );
+      const availability = buildRegistrationAvailability(nextSettings, counts);
+      return {
+        settings: {
+          event_capacity: nextSettings.event_capacity,
+          early_bird_limit: nextSettings.early_bird_limit,
+          early_bird_enabled: nextSettings.early_bird_enabled !== false,
+          event_date: nextSettings.event_date,
+          race_categories: nextSettings.race_categories,
+        },
+        availability,
+      };
+    });
+  }
+
+  async updateEventBudget(payload, expectedUpdatedAt = null) {
+    await this.mutateSiteSettings((settings) => {
+      const current = settings.event_budget || DEFAULT_EVENT_BUDGET;
+      if ((current.updated_at || null) !== (expectedUpdatedAt || null)) throw new ConflictError("This budget was updated by another administrator. Your draft has been kept; review the latest budget before saving.");
+      return { ...settings, event_budget:{...current,...payload,
+        updated_at:new Date(Math.max(Date.now(), (Date.parse(current.updated_at) || 0)+1)).toISOString()} };
+    });
     return this.getFinanceSummary();
   }
 

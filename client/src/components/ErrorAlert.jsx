@@ -1,4 +1,5 @@
 import React from "react";
+import { normalizeError } from "../utils/errorHandler";
 import { AlertCircle, Clock, CreditCard, RefreshCw, ShieldAlert, X } from "lucide-react";
 
 /**
@@ -13,11 +14,12 @@ import { AlertCircle, Clock, CreditCard, RefreshCw, ShieldAlert, X } from "lucid
 export function ErrorAlert({ error, onRetry, onDismiss, showCode = false, className = "" }) {
   if (!error) return null;
 
-  const code = error.code || "ERR_UNKNOWN";
-  const title = error.title || "Action Could Not Be Completed";
-  const message = error.userMessage || error.message || "An unexpected error occurred. Please try again.";
-  const actionText = error.actionText || "Try Again";
-  const canRetry = Boolean(onRetry) && error.retryable !== false;
+  const displayedError = error instanceof Error && !error.userMessage ? normalizeError(error) : error;
+  const code = displayedError.code || "ERR_UNKNOWN";
+  const title = displayedError.title || "Action Could Not Be Completed";
+  const message = displayedError.userMessage || displayedError.message || "An unexpected error occurred. Please try again.";
+  const actionText = displayedError.actionText || "Try Again";
+  const canRetry = Boolean(onRetry) && displayedError.retryable !== false;
 
   // Contextual icon selector
   const renderIcon = () => {
@@ -62,6 +64,8 @@ export function ErrorAlert({ error, onRetry, onDismiss, showCode = false, classN
           <p className="mt-1.5 text-xs leading-relaxed text-neutral-700 dark:text-neutral-200">
             {message}
           </p>
+
+          {displayedError.requestId && <p className="mt-2 break-all text-xs text-neutral-600 dark:text-neutral-300">Support reference: <code>{displayedError.requestId}</code></p>}
 
           {/* Actions row: mobile-friendly touch targets */}
           {canRetry && (

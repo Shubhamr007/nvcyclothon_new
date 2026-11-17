@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Activity,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   Clock,
   RefreshCw,
 } from "lucide-react";
+import { applyJobEvent, isActiveJob } from "./jobState";
 import { fetchAdminJobs, cancelAdminJob } from "../../../api/jobs";
 
 function getFriendlyType(type) {
@@ -32,104 +33,79 @@ function getFriendlyType(type) {
   }
 }
 
-export function JobProgressCenter({ accessToken }) {
+export function JobProgressCenter({ accessToken, syncStatus = "connected" }) {
   const [activeJobs, setActiveJobs] = useState([]);
   const [recentJobs, setRecentJobs] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
   const [isDismissed, setIsDismissed] = useState(false);
 
-  const refreshRecent = useCallback(async () => {
-    if (!accessToken) return;
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [jobError, setJobError] = useState('');
+  const tokenRef = useRef(accessToken), activeRef = useRef(activeJobs);
+  const eventVersion = useRef(0);
+  tokenRef.current = accessToken; activeRef.current = activeJobs;
+  const signedIn = Boolean(accessToken);
+
+  const refreshActive = useCallback(async () => {
+    const token = tokenRef.current;
+    if (!token) return;
     try {
-      const data = await fetchAdminJobs(accessToken, { limit: 15 });
-      if (Array.isArray(data.jobs)) {
-        setRecentJobs(data.jobs);
-        const active = data.jobs.filter((j) => ["queued", "processing"].includes(j.status));
-        setActiveJobs(active);
-        if (active.length > 0) setIsDismissed(false);
-      }
-    } catch (_) {}
-  }, [accessToken]);
-
-  useEffect(() => {
-    refreshRecent();
-  }, [refreshRecent]);
-
-  // Listen to live Server-Sent Events dispatched via nv:admin-sync
-  useEffect(() => {
-    const handleSyncEvent = (e) => {
-      const event = e.detail;
-      if (!event || event.type !== "jobs") return;
-
-      const jobData = event.data || {};
-      const jobId = event.id || jobData.id;
-      if (!jobId) return;
-      setIsDismissed(false);
-
-      setActiveJobs((prev) => {
-        const existingIdx = prev.findIndex((j) => j.id === jobId);
-        const isFinished = ["completed", "failed", "cancelled"].includes(event.action) ||
-          ["completed", "failed", "cancelled"].includes(jobData.status);
-
-        if (isFinished) {
-          return prev.filter((j) => j.id !== jobId);
-        }
-
-        const updated = {
-          id: jobId,
-          type: jobData.type,
-          status: jobData.status || (event.action === "started" ? "processing" : "queued"),
-          progress: jobData.progress ?? (existingIdx >= 0 ? prev[existingIdx].progress : 0),
-          created_at: jobData.created_at || new Date().toISOString(),
-        };
-
-        if (existingIdx >= 0) {
-          const clone = [...prev];
-          clone[existingIdx] = { ...clone[existingIdx], ...updated };
-          return clone;
-        }
-        return [updated, ...prev];
-      });
-
-      // Update recent jobs list
-      setRecentJobs((prev) => {
-        const existingIdx = prev.findIndex((j) => j.id === jobId);
-        const updated = {
-          id: jobId,
-          type: jobData.type,
-          status: jobData.status || event.action,
-          progress: jobData.progress,
-          result: jobData.result,
-          error_message: jobData.error,
-          updated_at: new Date().toISOString(),
-        };
-
-        if (existingIdx >= 0) {
-          const clone = [...prev];
-          clone[existingIdx] = { ...clone[existingIdx], ...updated };
-          return clone;
-        }
-        return [updated, ...prev].slice(0, 20);
-      });
-    };
-
-    window.addEventListener("nv:admin-sync", handleSyncEvent);
-    return () => {
-      window.removeEventListener("nv:admin-sync", handleSyncEvent);
-    };
+      const version = eventVersion.current;
+      const data = await fetchAdminJobs(token, { limit: 50, status: 'active' });
+      if (token !== tokenRef.current || version !== eventVersion.current) return;
+      const active = data.jobs || [];
+      setActiveJobs(active);
+      setRecentJobs((previous) => [...active, ...previous.filter((job) => !isActiveJob(job) && !active.some((a) => a.id === job.id))].slice(0, 50));
+      if (active.length) setIsDismissed(false);
+      setJobError('');
+    } catch { setJobError('Unable to refresh active tasks.'); }
   }, []);
 
+  const refreshRecent = useCallback(async () => {
+    const token = tokenRef.current;
+    if (!token) return;
+    try {
+      const data = await fetchAdminJobs(token, { limit: 20 });
+      if (token !== tokenRef.current) return;
+      setRecentJobs(data.jobs || []); setHistoryLoaded(true); setJobError('');
+    } catch { setJobError('Unable to load task history. Try again.'); }
+  }, []);
+
+  // One active-only lookup per login/page load; token renewal must not reload old history.
+  useEffect(() => { if (signedIn) void refreshActive(); }, [signedIn, refreshActive]);
+  useEffect(() => {
+    const handleSyncEvent = ({ detail: event }) => {
+      if (event?.type === 'sync' || event?.type === 'manual') { void refreshActive(); return; }
+      if (event?.type !== 'jobs') return;
+      eventVersion.current++;
+      setIsDismissed(false);
+      setRecentJobs((previous) => applyJobEvent(previous, event));
+      setActiveJobs((previous) => applyJobEvent(previous, event).filter(isActiveJob));
+    };
+    window.addEventListener('nv:admin-sync', handleSyncEvent);
+    return () => window.removeEventListener('nv:admin-sync', handleSyncEvent);
+  }, [refreshActive]);
+
+  // Fallback only while work is actually running and live updates are disconnected.
+  useEffect(() => {
+    if (!signedIn || !activeJobs.length || syncStatus !== 'polling') return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden' && activeRef.current.length) void refreshActive();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [signedIn, activeJobs.length, syncStatus, refreshActive]);
+
   const handleCancel = async (jobId) => {
-    if (!accessToken || !jobId) return;
+    if (!accessToken || cancellingId) return;
     setCancellingId(jobId);
     try {
-      await cancelAdminJob(accessToken, jobId);
-      await refreshRecent();
-    } catch (_) {
-    } finally {
-      setCancellingId(null);
-    }
+      const response = await cancelAdminJob(accessToken, jobId);
+      const event = { type: 'jobs', action: response.job?.status || 'cancelled', id: jobId, data: response.job || {} };
+      setRecentJobs((previous) => applyJobEvent(previous, event));
+      setActiveJobs((previous) => applyJobEvent(previous, event).filter(isActiveJob));
+    } catch { setJobError('Unable to cancel this task. Please retry.'); }
+    finally { setCancellingId(null); }
   };
 
   const hasActive = activeJobs.length > 0;
@@ -191,7 +167,7 @@ export function JobProgressCenter({ accessToken }) {
         </div>
       </div>
 
-      {/* Expanded Operations Flyout */}
+      {/* Historical tasks are fetched only when explicitly requested. */}
       {isOpen && (
         <div className="mt-2 bg-[#f8f9fa] border border-slate-200 shadow-2xl rounded-2xl p-4 space-y-3 max-h-80 overflow-y-auto">
           <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
@@ -208,6 +184,8 @@ export function JobProgressCenter({ accessToken }) {
             </button>
           </div>
 
+          {jobError && <p role="alert" className="text-xs text-rose-700">{jobError}</p>}
+          {!historyLoaded && <button type="button" onClick={refreshRecent} className="text-xs font-semibold text-blue-700 underline">Load task history</button>}
           <div className="space-y-2">
             {recentJobs.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-4">No recent background jobs.</p>

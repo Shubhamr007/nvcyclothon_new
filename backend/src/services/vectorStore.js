@@ -5,6 +5,7 @@
  */
 
 const {
+  isApprovedChunk,
   KNOWLEDGE_CHUNKS,
   KNOWLEDGE_BASE_VERSION,
   getKnowledgeFingerprint,
@@ -16,7 +17,11 @@ const {
 const { adminEvents } = require("./adminEvents");
 
 function cosineSimilarity(vecA, vecB) {
-  if (!Array.isArray(vecA) || !Array.isArray(vecB) || vecA.length !== vecB.length) {
+  if (
+    !Array.isArray(vecA) ||
+    !Array.isArray(vecB) ||
+    vecA.length !== vecB.length
+  ) {
     return 0;
   }
   let dotProduct = 0;
@@ -66,42 +71,59 @@ function generateLocalFallbackEmbedding(text, dimensions = 384) {
   return vector;
 }
 
-async function getEmbedding(text, config) {
+const embeddingBackoff = new Map();
+async function getEmbedding(text, config, signal) {
   const embedModel = config?.ollamaEmbedModel || "nomic-embed-text:latest";
   const url = config?.ollamaUrl || "http://127.0.0.1:11434";
 
-  if (config?.environment === "test" || config?.nodeEnv === "test" || process.env.NODE_ENV === "test") {
+  if (
+    config?.environment === "test" ||
+    config?.nodeEnv === "test" ||
+    process.env.NODE_ENV === "test"
+  ) {
     return {
       vector: generateLocalFallbackEmbedding(text),
-      engine: "local-semantic",
-      model: "sparse-l2-384",
+      engine: "lexical-hash",
+      model: "hash-l2-384",
     };
   }
 
-  if (config?.ollamaEnabled) {
+  const backoffKey = `${url}|${embedModel}`;
+  if (
+    config?.ollamaEnabled &&
+    (embeddingBackoff.get(backoffKey) || 0) < Date.now()
+  ) {
     try {
       const res = await fetch(`${url}/api/embeddings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ model: embedModel, prompt: text }),
-        signal: AbortSignal.timeout(4000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(1500)])
+          : AbortSignal.timeout(1500),
       });
 
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.embedding) && data.embedding.length > 0) {
-          return { vector: data.embedding, engine: "ollama", model: embedModel };
+          return {
+            vector: data.embedding,
+            engine: "ollama",
+            model: embedModel,
+          };
         }
       }
+      embeddingBackoff.set(backoffKey, Date.now() + 30000);
     } catch {
-      // Graceful fallback to deterministic local semantic vector
+      signal?.throwIfAborted();
+      embeddingBackoff.set(backoffKey, Date.now() + 30000);
     }
   }
 
   return {
     vector: generateLocalFallbackEmbedding(text),
-    engine: "local-semantic",
-    model: "sparse-l2-384",
+    engine: "lexical-hash",
+    model: "hash-l2-384",
   };
 }
 
@@ -114,18 +136,47 @@ class VectorDatabase {
     this.version = KNOWLEDGE_BASE_VERSION;
     this.fingerprint = getKnowledgeFingerprint();
     this.lastRefreshedAt = null;
+    this.initializing = null;
+    this.embeddingSignature = null;
   }
 
   async init(config, repository, { force = false } = {}) {
-    if (this.initialized && !force) return;
+    const signature = JSON.stringify([
+      config?.ollamaEmbedModel || "nomic-embed-text:latest",
+      Boolean(config?.ollamaEnabled),
+      config?.ollamaUrl,
+    ]);
+    if (this.initializing) await this.initializing;
+    if (this.initialized && !force && signature === this.embeddingSignature)
+      return;
+    this.initializing = this.buildIndex(config, repository, force, signature);
+    try {
+      await this.initializing;
+    } finally {
+      this.initializing = null;
+    }
+  }
 
-    this.fingerprint = getKnowledgeFingerprint();
+  async buildIndex(config, repository, force, signature) {
+    this.fingerprint = require("crypto")
+      .createHash("sha256")
+      .update(getKnowledgeFingerprint() + signature)
+      .digest("hex")
+      .slice(0, 32);
+    this.embeddingSignature = signature;
 
     // 1. Attempt loading precomputed embeddings from shared database storage
     if (repository && !force) {
-      const cached = await loadCachedEmbeddings(repository, this.version, this.fingerprint);
+      const cached = await loadCachedEmbeddings(
+        repository,
+        this.version,
+        this.fingerprint,
+      );
       if (cached && cached.length === KNOWLEDGE_CHUNKS.length) {
-        this.indexedChunks = cached;
+        this.indexedChunks = cached.map((row) => ({
+          ...row,
+          governance: KNOWLEDGE_CHUNKS.find((c) => c.id === row.id)?.governance,
+        }));
         this.engineUsed = cached[0]?.engine || "cached-shared";
         this.isShared = true;
         this.initialized = true;
@@ -135,12 +186,12 @@ class VectorDatabase {
     }
 
     // 2. Generate embeddings if cache miss or force refreshed
-    this.indexedChunks = [];
+    const indexedChunks = [];
     for (const chunk of KNOWLEDGE_CHUNKS) {
       const fullText = `${chunk.title}\nKeywords: ${chunk.keywords.join(", ")}\n${chunk.content}`;
       const { vector, engine, model } = await getEmbedding(fullText, config);
       this.engineUsed = engine;
-      this.indexedChunks.push({
+      indexedChunks.push({
         ...chunk,
         vector,
         engine,
@@ -148,9 +199,15 @@ class VectorDatabase {
       });
     }
 
+    this.indexedChunks = indexedChunks;
     // 3. Persist to shared database storage for all other instances
     if (repository) {
-      await saveCachedEmbeddings(repository, this.indexedChunks, this.version, this.fingerprint);
+      await saveCachedEmbeddings(
+        repository,
+        this.indexedChunks,
+        this.version,
+        this.fingerprint,
+      );
       this.isShared = true;
     }
 
@@ -159,6 +216,9 @@ class VectorDatabase {
   }
 
   async refresh(config, repository) {
+    embeddingBackoff.delete(
+      `${config?.ollamaUrl || "http://127.0.0.1:11434"}|${config?.ollamaEmbedModel || "nomic-embed-text:latest"}`,
+    );
     await this.init(config, repository, { force: true });
     adminEvents.publish({
       type: "rag",
@@ -173,38 +233,57 @@ class VectorDatabase {
     return this.getStatus();
   }
 
-  async search(queryText, config, { topK = 3, threshold = 0.2, repository } = {}) {
-    if (!this.initialized) {
-      await this.init(config, repository);
-    }
-
-    const { vector: queryVector } = await getEmbedding(queryText, config);
-    const queryTokens = queryText.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-
-    const scored = this.indexedChunks.map((chunk) => {
-      const denseScore = cosineSimilarity(queryVector, chunk.vector);
-
-      let keywordHits = 0;
-      for (const token of queryTokens) {
-        if (chunk.keywords.some((kw) => kw.includes(token))) keywordHits += 0.08;
-        if (chunk.title.toLowerCase().includes(token)) keywordHits += 0.05;
-      }
-
-      const compositeScore = Math.min(1.0, denseScore * 0.75 + keywordHits);
-
-      return {
-        id: chunk.id,
-        title: chunk.title,
-        category: chunk.category,
-        content: chunk.content,
-        score: Math.round(compositeScore * 100) / 100,
-      };
-    });
-
-    return scored
+  async search(
+    queryText,
+    config,
+    {
+      topK = 3,
+      threshold = 0.2,
+      repository,
+      signal,
+      includeDrafts = false,
+    } = {},
+  ) {
+    await this.init(config, repository);
+    signal?.throwIfAborted();
+    const candidates = this.indexedChunks.filter(
+      (chunk) => includeDrafts || isApprovedChunk(chunk),
+    );
+    if (!candidates.length) return [];
+    const query = await getEmbedding(queryText, config, signal);
+    const queryTokens = [
+      ...new Set(queryText.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []),
+    ].filter((w) => w.length > 2);
+    const compatible = candidates.every(
+      (chunk) =>
+        chunk.engine === "ollama" &&
+        query.engine === chunk.engine &&
+        query.model === chunk.model &&
+        query.vector.length === chunk.vector.length,
+    );
+    return candidates
+      .map((chunk) => {
+        const text =
+          `${chunk.title} ${chunk.keywords.join(" ")} ${chunk.content}`.toLowerCase();
+        const hits = queryTokens.filter((token) => text.includes(token)).length;
+        const lexical = queryTokens.length ? hits / queryTokens.length : 0;
+        const score = compatible
+          ? Math.max(0, cosineSimilarity(query.vector, chunk.vector)) * 0.75 +
+            lexical * 0.25
+          : lexical;
+        return {
+          id: chunk.id,
+          title: chunk.title,
+          category: chunk.category,
+          content: chunk.content,
+          score: Math.round(score * 100) / 100,
+          governance: chunk.governance,
+          retrievalMethod: compatible ? "hybrid" : "lexical",
+        };
+      })
       .filter((item) => item.score >= threshold)
       .sort((a, b) => b.score - a.score)
-      .slice(0, topK);
+      .slice(0, Math.min(10, Math.max(1, topK)));
   }
 
   getStatus() {
@@ -213,8 +292,15 @@ class VectorDatabase {
       version: this.version,
       fingerprint: this.fingerprint,
       totalChunks: this.indexedChunks.length,
+      approvedChunks: this.indexedChunks.filter((c) => isApprovedChunk(c))
+        .length,
+      needsReviewChunks: this.indexedChunks.filter((c) => !isApprovedChunk(c))
+        .length,
       categories: [...new Set(this.indexedChunks.map((c) => c.category))],
       engine: this.engineUsed,
+      retrievalFallback: this.indexedChunks.some((c) => c.engine !== "ollama")
+        ? "lexical"
+        : null,
       dimensions: this.indexedChunks[0]?.vector?.length || 384,
       sharedStorage: this.isShared,
       lastRefreshedAt: this.lastRefreshedAt,

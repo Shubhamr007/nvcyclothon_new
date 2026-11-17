@@ -24,6 +24,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
       },
     });
 
+    vi.spyOn(runtime.repository, "now").mockImplementation(() => new Date("2026-11-01T12:00:00Z"));
     const login = await request(runtime.app)
       .post("/api/admin/session")
       .send({ admin_key: "test-admin-key-for-ci" });
@@ -76,7 +77,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
     const stalePriceRes = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Stale Price Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Stale Price Rider",
         email: "stale-price@example.com",
         phone: "+91 9876543201",
         age: 26,
@@ -97,7 +98,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
     const validPriceRes = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Valid Price Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Valid Price Rider",
         email: "valid-price@example.com",
         phone: "+91 9876543202",
         age: 26,
@@ -123,11 +124,22 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
       .send({ early_bird_enabled: true });
   });
 
+  it("does not infer WhatsApp consent from a primary-number preference", async () => {
+    const response = await request(runtime.app).post("/api/cyclothon/registrations").send({
+      address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name:"No Consent Rider",email:"no-consent@example.com",phone:"9876543219",age:28,
+      city:"Rewa",gender:"Female",ride_category:"10 Km Green Ride",t_shirt_size:"M",
+      waiver_accepted:true,privacy_accepted:true,whatsapp_use_primary:true,
+    }).expect(201);
+    expect(response.body.whatsapp_opt_in).toBe(false);
+    const saved = await runtime.repository.getRegistrationById(response.body.id);
+    expect(saved.whatsapp_consent_at).toBeNull();
+  });
+
   it("handles primary mobile number preference for WhatsApp updates with consent", async () => {
     const res = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Primary WA Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Primary WA Rider",
         email: "primary-wa@example.com",
         phone: "+91 98765 43210",
         age: 28,
@@ -138,6 +150,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
         waiver_accepted: true,
         privacy_accepted: true,
         whatsapp_use_primary: true,
+        whatsapp_opt_in: true,
       });
 
     expect(res.statusCode).toBe(201);
@@ -159,7 +172,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
     const res = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Alternate WA Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Alternate WA Rider",
         email: "alternate-wa@example.com",
         phone: "+91 98765 11111",
         age: 32,
@@ -170,6 +183,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
         waiver_accepted: true,
         privacy_accepted: true,
         whatsapp_use_primary: false,
+        whatsapp_opt_in: true,
         whatsapp_number: "+91 98765 22222",
       });
 
@@ -188,7 +202,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
     const res = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Opt Out Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Opt Out Rider",
         email: "optout-wa@example.com",
         phone: "+91 98765 33333",
         age: 35,
@@ -217,7 +231,7 @@ describe("Early Bird Pricing Controls & WhatsApp Preferences", () => {
     const res = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Invalid Phone Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Invalid Phone Rider",
         email: "badphone-wa@example.com",
         phone: "+91 98765 44444",
         age: 29,

@@ -12,7 +12,8 @@ const {
 } = require("../errors");
 const { MAX_IMAGE_BYTES } = require("../services/storage");
 
-const SAFE_FOLDER_PATTERN = /^[a-zA-Z0-9_-]{1,50}$/;
+const PUBLIC_IMAGE_FOLDERS = new Set(['media', 'community', 'partner-logos', 'profiles', 'gallery', 'admin']);
+const PUBLIC_IMAGE_KEY = /^(?:media|community|partner-logos|profiles|gallery|admin)\/[a-zA-Z0-9_-]+\.(?:webp|png|jpe?g|gif|avif)$/i;
 
 function createMediaRouter({ config, storageService, rateLimiter }) {
   const router = express.Router();
@@ -65,7 +66,7 @@ function createMediaRouter({ config, storageService, rateLimiter }) {
       const clientIp = req.ip || req.connection?.remoteAddress || "unknown";
 
       if (rateLimiter) {
-        rateLimiter.check({
+        await rateLimiter.checkAsync({
           scope: "media_upload",
           key: clientIp,
           maximum: 30,
@@ -86,7 +87,7 @@ function createMediaRouter({ config, storageService, rateLimiter }) {
       if (requestedFolder) {
         // Strip trailing and leading slashes
         const cleanFolder = requestedFolder.replace(/^\/+|\/+$/g, "");
-        if (SAFE_FOLDER_PATTERN.test(cleanFolder)) {
+        if (PUBLIC_IMAGE_FOLDERS.has(cleanFolder)) {
           folder = cleanFolder;
         }
       }
@@ -122,7 +123,7 @@ function createMediaRouter({ config, storageService, rateLimiter }) {
     }
     try {
       const requestedKey = decodeURIComponent(req.path.replace(/^\/+/, ""));
-      if (!requestedKey) {
+      if (!PUBLIC_IMAGE_KEY.test(requestedKey)) {
         throw new NotFoundError("File not found");
       }
 
@@ -137,7 +138,7 @@ function createMediaRouter({ config, storageService, rateLimiter }) {
       // Relax CSP from default-src 'none' so browsers can safely render images
       res.setHeader(
         "Content-Security-Policy",
-        "default-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'unsafe-inline'; sandbox allow-scripts=false"
+        "default-src 'none'; img-src 'self' data: blob:; sandbox; frame-ancestors 'none'"
       );
 
       res.sendFile(filePath, (err) => {

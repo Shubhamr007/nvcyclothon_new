@@ -181,6 +181,19 @@ const orderCreateSchema = z.object({
     .max(20),
 });
 
+// Participant fields are plain text, never HTML. Preserve international names and punctuation.
+function safeParticipantText(data, ctx) {
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value === "string" && /[<>\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(value)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: "Enter plain text without markup or control characters" });
+    }
+  }
+}
+
+const indianStateSchema = z.string().trim().min(2, "Choose your state or union territory").max(100)
+  .transform(value => require("./indianStates").canonicalIndianState(value))
+  .refine(Boolean, "Choose a valid Indian state or union territory");
+
 const registrationCreateSchema = z
   .object({
     full_name: z.string().trim().min(2).max(160),
@@ -201,10 +214,10 @@ const registrationCreateSchema = z
       ),
     age: z.number().int().min(5).max(100),
     city: z.string().trim().min(2).max(100),
-    address_line1: z.string().trim().max(200).optional().nullable().refine((value) => !value || value.length >= 3, "Enter at least 3 characters or leave blank"),
+    address_line1: z.string().trim().min(3, "Enter your house / building and street address").max(200),
     address_line2: z.string().trim().max(200).optional().nullable(),
-    state: z.string().trim().max(100).optional().nullable(),
-    postal_code: z.string().trim().max(16).optional().nullable().refine((value) => !value || (value.length >= 3 && /^[A-Za-z0-9 -]+$/.test(value)), "Enter a valid postal code"),
+    state: indianStateSchema,
+    postal_code: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit PIN code"),
     gender: z.enum(["Female", "Male", "Non-binary", "Prefer not to say"]),
     ride_category: z.enum(Object.keys(RACE_CATEGORIES)),
     organization_type: z.enum(["School/College", "Corporate", "Cycling Club", "Individual"]).optional().nullable(),
@@ -217,13 +230,17 @@ const registrationCreateSchema = z
     guardian_relationship: z.string().trim().min(2).max(80).optional().nullable(),
     guardian_email: z.string().trim().email().max(255).optional().nullable(),
     guardian_phone: z.string().trim().min(8).max(32).optional().nullable(),
-    guardian_consent_accepted: z.boolean().optional().default(false),
+    guardian_consent_accepted: z.literal(false).optional().default(false),
     media_consent_accepted: z.boolean().optional().default(false),
     whatsapp_use_primary: z.boolean().default(true).optional(),
     whatsapp_number: z.string().trim().max(32).optional().nullable(),
     whatsapp_opt_in: z.boolean().optional(),
+    email_verification_token: z.string().regex(/^[a-f0-9]{64}$/, "Verify your email address again").optional(),
     expected_fee_paise: z.number().int().min(0).optional().nullable(),
-  })
+  }).strict().superRefine(safeParticipantText).refine(
+    (data) => !data.whatsapp_opt_in || data.whatsapp_use_primary !== false || Boolean(data.whatsapp_number),
+    { message: "Enter the WhatsApp number you want to use", path: ["whatsapp_number"] }
+  )
   .refine(
     (data) => {
       return (
@@ -266,8 +283,8 @@ function validateCategoryAge(data, categories = RACE_CATEGORIES) {
 }
 
 const paymentVerifySchema = z.object({
-  order_id: z.string().trim().min(3).max(100),
-});
+  order_id: z.string().trim().min(3).max(100).regex(/^[A-Za-z0-9_-]+$/, "Enter a valid order ID"),
+}).strict();
 
 const cashfreePaymentVerifySchema = paymentVerifySchema;
 
@@ -277,16 +294,22 @@ const nullableFollowupText = (schema) => z.preprocess(
 );
 
 const registrationFollowupSchema = z.object({
+  city: z.string().trim().min(2).max(100).optional(),
+  gender: z.enum(["Female", "Male", "Non-binary", "Prefer not to say"]).optional(),
+  t_shirt_size: z.enum(["XS", "S", "M", "L", "XL", "XXL", "N/A"]).optional(),
+  organization_type: z.enum(["School/College", "Corporate", "Cycling Club", "Individual"]).optional(),
+  organization_name: z.string().trim().max(200).nullable().optional(),
+  media_consent_accepted: z.boolean().optional(),
   address_line1: z.string().trim().min(3, "Enter at least 3 characters for address line 1").max(200),
   address_line2: z.string().trim().max(200).optional().nullable(),
-  state: z.string().trim().min(2, "Enter the full state or union territory name").max(100),
+  state: indianStateSchema,
   postal_code: z.string().trim().regex(/^\d{6}$/, "Enter a valid 6-digit PIN code"),
-  emergency_contact: z.string().trim().min(8, "Enter a valid emergency contact mobile number").max(32),
+  emergency_contact: z.string().trim().min(8, "Enter a valid emergency contact mobile number").max(32).optional(),
   guardian_name: nullableFollowupText(z.string().trim().min(2, "Enter the guardian’s full name").max(160)),
   guardian_relationship: nullableFollowupText(z.string().trim().min(1, "Enter the guardian’s relationship").max(80)),
   guardian_email: nullableFollowupText(z.string().trim().email().max(255)),
   guardian_phone: nullableFollowupText(z.string().trim().min(8, "Enter a valid guardian mobile number").max(32)),
-});
+}).strict().superRefine(safeParticipantText);
 
 const statusUpdateSchema = z.object({
   status: z.enum(REGISTRATION_STATUSES),
@@ -381,6 +404,7 @@ const delegationSchema = z.object({
 });
 
 const adminLoginSchema = z.object({
+  username: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,119}$/).optional(),
   admin_key: z.string().trim().min(1).max(512),
 });
 
@@ -389,7 +413,12 @@ const financeExpenseItemSchema = z.object({ id: z.string().trim().min(1).max(80)
 const financeBudgetSchema = z.object({
   sponsorships: z.array(financeRevenueItemSchema).max(100), vendors: z.array(financeRevenueItemSchema).max(100), delegations: z.array(financeRevenueItemSchema).max(100),
   expense_categories: z.array(z.object({ id: z.string().trim().min(1).max(80), title: z.string().trim().min(1).max(160), icon: z.string().trim().max(64).optional(), color: z.string().trim().max(32).optional(), items: z.array(financeExpenseItemSchema).max(200) })).max(50),
-  expected_updated_at: z.union([z.string().datetime(), z.string().max(80), z.literal(""), z.null()]).optional(),
+  budget_plan: z.object({
+    expected_riders: z.union([z.number().int().min(0).max(100_000), z.null()]).optional(),
+    average_ticket: z.union([z.number().finite().min(0).max(1_000_000), z.null()]).optional(),
+    setup_complete: z.boolean().optional(),
+  }).optional(),
+  expected_updated_at: z.union([z.string().datetime(), z.null()]),
 });
 
 const aiFeedbackSchema = z.object({
@@ -474,9 +503,17 @@ const raceCategorySettingSchema = z
   })
   .partial();
 
+const registrationOperationsSchema = z.object({
+  event_capacity: z.number().int().min(1).max(100_000).optional(),
+  early_bird_limit: z.number().int().min(0).max(100_000).optional(),
+  early_bird_enabled: z.boolean().optional(),
+  race_categories: z.record(z.string().refine(name => Object.hasOwn(RACE_CATEGORIES, name), "Select a valid race category"), raceCategorySettingSchema).optional(),
+}).refine((value) => Object.keys(value).length > 0, { message: "Provide at least one registration setting to update" });
+
 const siteSettingsPatchSchema = z
   .object({
-    event_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    expected_updated_at: z.string().datetime().nullable().optional(),
+    event_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value && !value.startsWith("0000"), "Enter a valid event date").optional(),
     event_start_time: z.string().trim().min(3).max(20).optional(),
     event_location: z.string().trim().min(2).max(160).optional(),
     edition_label: z.string().trim().min(2).max(60).optional(),
@@ -485,7 +522,7 @@ const siteSettingsPatchSchema = z
     vendor_applications_open: z.boolean().optional(),
     early_bird_limit: z.number().int().min(0).max(100000).optional(),
     early_bird_enabled: z.boolean().optional(),
-    race_categories: z.record(z.string(), raceCategorySettingSchema).optional(),
+    race_categories: z.record(z.string().refine(name => Object.hasOwn(RACE_CATEGORIES, name), "Select a valid race category"), raceCategorySettingSchema).optional(),
     hero_images: z.array(z.string().max(1000).refine((v) => isLocalOrInternalMediaPath(v) || v.startsWith("https://"))).max(5).optional(),
     feature_section: z.object({
       enabled: z.boolean().optional(),
@@ -516,10 +553,10 @@ const siteSettingsPatchSchema = z
     }).optional(),
     sections: siteSectionsPatchSchema.optional(),
     social_links: z.object({
-      instagram: z.string().trim().max(300).optional(),
-      youtube: z.string().trim().max(300).optional(),
-      facebook: z.string().trim().max(300).optional(),
-      linkedin: z.string().trim().max(300).optional(),
+      instagram: z.string().trim().max(300).refine(value => !value || /^https:\/\//i.test(value) && (() => { try { return Boolean(new URL(value).hostname); } catch { return false; } })(), "Use a valid HTTPS link or leave blank").optional(),
+      youtube: z.string().trim().max(300).refine(value => !value || /^https:\/\//i.test(value) && (() => { try { return Boolean(new URL(value).hostname); } catch { return false; } })(), "Use a valid HTTPS link or leave blank").optional(),
+      facebook: z.string().trim().max(300).refine(value => !value || /^https:\/\//i.test(value) && (() => { try { return Boolean(new URL(value).hostname); } catch { return false; } })(), "Use a valid HTTPS link or leave blank").optional(),
+      linkedin: z.string().trim().max(300).refine(value => !value || /^https:\/\//i.test(value) && (() => { try { return Boolean(new URL(value).hostname); } catch { return false; } })(), "Use a valid HTTPS link or leave blank").optional(),
     }).optional(),
   })
   .partial()
@@ -762,7 +799,7 @@ const partnerApplicationSchema = z.object({
   designation: z.string().trim().max(120).optional().default(''),
   email: z.string().trim().email().max(255),
   phone: z.string().trim().regex(/^(?:\+91[ -]?)?[6-9]\d{9}$/),
-  website: z.union([z.string().url(), z.literal('')]).nullable().optional(),
+  website: z.union([z.string().url().refine((value) => /^https?:\/\//i.test(value), 'Website must use HTTP or HTTPS'), z.literal('')]).nullable().optional(),
   gst_number: z.string().trim().max(32).nullable().optional(),
   pan_number: z.string().trim().max(32).nullable().optional(),
   address: z.string().trim().max(500).optional().default(''),
@@ -889,6 +926,7 @@ module.exports = {
   delegationSchema,
   adminLoginSchema,
   financeBudgetSchema,
+  registrationOperationsSchema,
   aiFeedbackSchema,
   aiConversationCreateSchema,
   aiMessageCreateSchema,

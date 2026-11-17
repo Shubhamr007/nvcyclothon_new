@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  adminAiCoPilot,
+  streamAdminAiCoPilot,
   listAdminAiConversations,
   getAdminAiConversation,
   clearAdminAiConversation,
@@ -12,7 +12,7 @@ import { normalizeAiError } from './aiErrorUtils';
 export const INITIAL_MESSAGE = {
   id: 'msg_welcome',
   role: 'assistant',
-  content: 'Greetings, Race Director! I am your NV Cyclothon Operations & Governance Assistant, grounded in real-time verified database metrics, audited budgets, and sports regulations for Rewa.\n\nHow can I assist you with operations, financial governance, or stakeholder communications today?',
+  content: 'Greetings, Race Director! I am your NV Cyclothon Operations & Governance Assistant, using current operational records and approved event references when available.\n\nHow can I assist you with operations, financial governance, or stakeholder communications today?',
   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
 };
 
@@ -26,6 +26,7 @@ export function useAiConversation({ accessToken, isOpen }) {
   const [liveMetrics, setLiveMetrics] = useState(null);
 
   const abortControllerRef = useRef(null);
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
 
   const fetchConversations = useCallback(async () => {
     if (!accessToken) return;
@@ -45,6 +46,8 @@ export function useAiConversation({ accessToken, isOpen }) {
 
   const selectConversation = useCallback(async (id) => {
     if (!accessToken || !id) return;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     try {
       setLoading(true);
       setError(null);
@@ -63,6 +66,7 @@ export function useAiConversation({ accessToken, isOpen }) {
                 minute: '2-digit',
               }),
               ragCitations: m.rag_citations || [],
+              status: m.status,
             }))
           );
         } else {
@@ -96,6 +100,7 @@ export function useAiConversation({ accessToken, isOpen }) {
     if (activeConversationId && accessToken) {
       cancelAdminAiMessage(accessToken, activeConversationId).catch(() => {});
     }
+    setMessages((prev) => prev.map((m) => m.status === 'generating' ? { ...m, status: 'cancelled' } : m));
     setLoading(false);
   }, [activeConversationId, accessToken]);
 
@@ -110,10 +115,9 @@ export function useAiConversation({ accessToken, isOpen }) {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    const nextMessages = isRetry ? messages : [...messages, userMessage];
-    if (!isRetry) {
-      setMessages(nextMessages);
-    }
+    const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+    const nextMessages = isRetry ? messages.slice(0, lastUserIndex + 1) : [...messages, userMessage];
+    setMessages(nextMessages);
 
     setLoading(true);
     setError(null);
@@ -122,17 +126,32 @@ export function useAiConversation({ accessToken, isOpen }) {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const assistantId = `msg_asst_${Date.now()}`;
+    let partialContent = '';
     try {
       const payload = {
-        messages: nextMessages.map(({ role, content }) => ({ role, content })),
+        messages: nextMessages.filter((m) => !m.status || m.status === 'completed').slice(-10).map(({ role, content }) => ({ role, content })),
         includeLiveContext: true,
         conversationId: activeConversationId || undefined,
       };
 
-      const res = await adminAiCoPilot(accessToken, payload, {
+      const res = await streamAdminAiCoPilot(accessToken, payload, {
         signal: controller.signal,
-        timeoutMs: 60000,
+        onEvent: (event) => {
+          if (controller.signal.aborted || abortControllerRef.current !== controller) return;
+          if (event.type === 'start' && event.conversationId) setActiveConversationId(event.conversationId);
+          if (event.type === 'token') {
+            partialContent += event.content;
+            const message = {
+              id: assistantId, role: 'assistant', content: partialContent, status: 'generating',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            };
+            setMessages((prev) => prev.some((m) => m.id === assistantId)
+              ? prev.map((m) => m.id === assistantId ? message : m) : [...prev, message]);
+          }
+        },
       });
+      if (controller.signal.aborted || abortControllerRef.current !== controller) return;
 
       if (res?.conversationId && !activeConversationId) {
         setActiveConversationId(res.conversationId);
@@ -141,7 +160,7 @@ export function useAiConversation({ accessToken, isOpen }) {
 
       if (res?.message) {
         setMessages((prev) => [
-          ...prev,
+          ...prev.filter((m) => m.id !== assistantId),
           {
             id: res.messageId || `msg_asst_${Date.now()}`,
             ...res.message,
@@ -152,11 +171,14 @@ export function useAiConversation({ accessToken, isOpen }) {
         if (res.metricsSummary) setLiveMetrics(res.metricsSummary);
       }
     } catch (err) {
-      if (err?.name === 'AbortError') return;
-      setError(normalizeAiError(err));
+      if (abortControllerRef.current !== controller || controller.signal.aborted) return;
+      setMessages((prev) => prev.map((m) => m.id === assistantId ? { ...m, status: 'failed' } : m));
+      if (err?.name !== 'AbortError') setError(normalizeAiError(err));
     } finally {
-      setLoading(false);
-      abortControllerRef.current = null;
+      if (abortControllerRef.current === controller) {
+        setLoading(false);
+        abortControllerRef.current = null;
+      }
     }
   }, [loading, accessToken, messages, activeConversationId, fetchConversations]);
 

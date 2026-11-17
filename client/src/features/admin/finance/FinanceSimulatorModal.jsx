@@ -1,196 +1,107 @@
-import React, { useState, useMemo } from "react";
-import { X, Calculator, ArrowRight, Target, TrendingUp, RotateCcw } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { X, Calculator, Target, RotateCcw } from "lucide-react";
 
-export function FinanceSimulatorModal({ open, onClose, defaultRiders = 400, defaultSponsors = 500000 }) {
-  const [simRiders, setSimRiders] = useState(defaultRiders);
-  const [simAvgTicket, setSimAvgTicket] = useState(850);
-  const [simSponsors, setSimSponsors] = useState(defaultSponsors);
+const money = (value) => `₹${Math.round(Number(value) || 0).toLocaleString("en-IN")}`;
+
+export function FinanceSimulatorModal({ open, onClose, summary }) {
+  const [riders, setRiders] = useState(0);
+  const [averageFee, setAverageFee] = useState(0);
+  const [commercialRevenue, setCommercialRevenue] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    setRiders(Number(summary.budget_plan?.expected_riders) || 0);
+    setAverageFee(Number(summary.budget_plan?.average_ticket) || summary.avgTicket || 0);
+    setCommercialRevenue(Number(summary.confirmedCommercialRevenue) || 0);
+  }, [open, summary]);
 
   const simulation = useMemo(() => {
-    const regInflow = simRiders * simAvgTicket;
-    const vendorExpo = 55000;
-    const totalInflows = regInflow + simSponsors + vendorExpo;
-
-    // Unit variable costs: Jersey (₹280) + Medal (₹120) + Hydration/Food (₹60) = ₹460
-    const variableCostPerRider = 460;
-    const totalVariableExpenses = simRiders * variableCostPerRider;
-
-    // Fixed overheads: Prizes (₹1,00,000) + Route clearances (₹65,000) + Media (₹85,000) + Volunteer setup (₹48,000) + Ops (₹48,000) = ₹3,46,000
-    const fixedExpenses = 346000;
-    const totalExpenses = fixedExpenses + totalVariableExpenses;
-
-    const netProfit = totalInflows - totalExpenses;
-    const profitMargin = totalInflows > 0 ? Math.round((netProfit / totalInflows) * 100) : 0;
-
-    const commercialFixedOffset = simSponsors + vendorExpo;
-    const remainingFixed = Math.max(0, fixedExpenses - commercialFixedOffset);
-    const contributionMargin = Math.max(100, simAvgTicket - variableCostPerRider);
-    const breakEven = Math.ceil(remainingFixed / contributionMargin);
-
-    return {
-      totalInflows,
-      regInflow,
-      totalExpenses,
-      variableCostPerRider,
-      totalVariableExpenses,
-      fixedExpenses,
-      netProfit,
-      profitMargin,
-      breakEven,
-    };
-  }, [simRiders, simAvgTicket, simSponsors]);
+    const fixedExpenses = Math.max(0, Number(summary.fixedExpenses) || 0);
+    const variableCostPerRider = Math.max(0, Number(summary.variableCostPerRider) || 0);
+    const projectedRevenue = riders * averageFee + commercialRevenue;
+    const projectedExpenses = fixedExpenses + riders * variableCostPerRider;
+    const net = projectedRevenue - projectedExpenses;
+    const contribution = averageFee - variableCostPerRider;
+    const uncoveredFixed = Math.max(0, fixedExpenses - commercialRevenue);
+    const breakEven = uncoveredFixed === 0 ? 0 : contribution > 0 ? Math.ceil(uncoveredFixed / contribution) : null;
+    return { fixedExpenses, variableCostPerRider, projectedRevenue, projectedExpenses, net, contribution, breakEven };
+  }, [riders, averageFee, commercialRevenue, summary.fixedExpenses, summary.variableCostPerRider]);
 
   if (!open) return null;
 
-  const isProfitable = simulation.netProfit >= 0;
+  const restorePlan = () => {
+    setRiders(Number(summary.budget_plan?.expected_riders) || 0);
+    setAverageFee(Number(summary.budget_plan?.average_ticket) || summary.avgTicket || 0);
+    setCommercialRevenue(Number(summary.confirmedCommercialRevenue) || 0);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        {/* MODAL HEADER */}
-        <div className="flex items-center justify-between border-b border-slate-200 bg-[#F4F6F8] px-6 py-4 text-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/30 p-4 backdrop-blur-sm">
+      <section role="dialog" aria-modal="true" aria-labelledby="finance-simulator-title" className="w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <Calculator className="h-5 w-5 text-[#0078d4]" />
+            <Calculator className="h-5 w-5 text-[#0078d4]" aria-hidden="true" />
             <div>
-              <h3 className="font-bold text-sm sm:text-base">Interactive Event P&L Simulator</h3>
-              <p className="text-xs text-slate-500 font-medium">Model registration turnouts, sponsor funding, and cashflow break-even.</p>
+              <h2 id="finance-simulator-title" className="font-bold text-slate-950">What-if scenario</h2>
+              <p className="text-xs text-slate-600">Starts from the saved budget setup; changes here are not saved.</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-slate-400 hover:text-slate-700 transition p-1"
-            aria-label="Close simulator"
-          >
+          <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-200 hover:text-slate-900" aria-label="Close scenario">
             <X className="h-5 w-5" />
           </button>
-        </div>
+        </header>
 
-        {/* MODAL BODY */}
-        <div className="p-6 space-y-6">
-          {/* SLIDERS GRID */}
-          <div className="grid gap-5 sm:grid-cols-3 bg-[#FAF9F6] p-5 rounded-xl border border-slate-200">
-            {/* Slider 1: Riders */}
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-bold text-slate-900">
-                <span>Riders</span>
-                <span className="font-mono text-[#0078d4] font-extrabold text-sm">{simRiders}</span>
-              </div>
-              <input
-                type="range"
-                min="50"
-                max="2000"
-                step="25"
-                value={simRiders}
-                onChange={(e) => setSimRiders(Number(e.target.value))}
-                aria-label="Simulate riders count"
-                className="w-full accent-[#0078d4] cursor-pointer"
-              />
-              <span className="text-xs text-slate-500 font-semibold block">Range: 50 – 2,000 riders</span>
-            </div>
-
-            {/* Slider 2: Avg Ticket Price */}
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-bold text-slate-900">
-                <span>Avg Ticket</span>
-                <span className="font-mono text-[#0078d4] font-extrabold text-sm">₹{simAvgTicket}</span>
-              </div>
-              <input
-                type="range"
-                min="300"
-                max="1500"
-                step="50"
-                value={simAvgTicket}
-                onChange={(e) => setSimAvgTicket(Number(e.target.value))}
-                aria-label="Simulate average ticket price"
-                className="w-full accent-[#0078d4] cursor-pointer"
-              />
-              <span className="text-xs text-slate-500 font-semibold block">Range: ₹300 – ₹1,500</span>
-            </div>
-
-            {/* Slider 3: Sponsorships */}
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs font-bold text-slate-900">
-                <span>Sponsorships</span>
-                <span className="font-mono text-[#0078d4] font-extrabold text-sm">₹{(simSponsors / 1000).toFixed(0)}k</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="1500000"
-                step="50000"
-                value={simSponsors}
-                onChange={(e) => setSimSponsors(Number(e.target.value))}
-                aria-label="Simulate sponsorship funding"
-                className="w-full accent-[#0078d4] cursor-pointer"
-              />
-              <span className="text-xs text-slate-500 font-semibold block">Range: ₹0 – ₹15 Lakhs</span>
-            </div>
+        <div className="space-y-6 p-5 sm:p-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <ScenarioInput label="Paid riders" value={riders} onChange={setRiders} />
+            <ScenarioInput label="Average ticket fee (₹)" value={averageFee} onChange={setAverageFee} />
+            <ScenarioInput label="Commercial revenue (₹)" value={commercialRevenue} onChange={setCommercialRevenue} />
           </div>
 
-          {/* SIMULATION RESULTS TILES */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-center shadow-2xs">
-              <span className="text-xs font-bold text-slate-500 uppercase font-mono">Gross Inflow</span>
-              <p className="mt-1 font-mono text-base font-black text-slate-900">
-                ₹{simulation.totalInflows.toLocaleString("en-IN")}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-center shadow-2xs">
-              <span className="text-xs font-bold text-slate-500 uppercase font-mono">Total Outflows</span>
-              <p className="mt-1 font-mono text-base font-black text-slate-900">
-                ₹{simulation.totalExpenses.toLocaleString("en-IN")}
-              </p>
-            </div>
-
-            <div className={`rounded-xl border p-3.5 text-center shadow-2xs ${
-              isProfitable
-                ? "border-emerald-300 bg-emerald-50 text-emerald-950"
-                : "border-rose-300 bg-rose-50 text-rose-950"
-            }`}>
-              <span className="text-xs font-bold uppercase font-mono">
-                Net Surplus ({simulation.profitMargin}%)
-              </span>
-              <p className="mt-1 font-mono text-base font-black">
-                {isProfitable ? "+" : ""}₹{simulation.netProfit.toLocaleString("en-IN")}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-[#c7e0f4] bg-[#deecf9]/40 p-3.5 text-center shadow-2xs">
-              <span className="text-xs font-bold text-[#005a9e] uppercase font-mono">Break-Even Point</span>
-              <p className="mt-1 font-mono text-base font-black text-[#005a9e]">
-                {simulation.breakEven} Riders
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">
+            <span>Saved fixed-cost budget: <strong>{money(simulation.fixedExpenses)}</strong></span>
+            <span>Saved variable cost per rider: <strong>{money(simulation.variableCostPerRider)}</strong></span>
+            <button type="button" onClick={restorePlan} className="inline-flex items-center gap-1.5 font-bold text-[#005a9e] hover:underline">
+              <RotateCcw className="h-3.5 w-3.5" /> Restore saved assumptions
+            </button>
           </div>
 
-          {/* SUMMARY STATEMENT */}
-          <div className="rounded-xl border border-slate-200 bg-[#faf9f6] p-4 text-xs text-slate-800 space-y-2 leading-relaxed">
-            <p className="font-bold text-slate-900 flex items-center gap-2">
-              <Target className="h-4 w-4 text-[#0078d4]" />
-              Scenario Analysis Takeaway:
-            </p>
-            <p>
-              With <strong>{simRiders} riders</strong> at an average ticket of <strong>₹{simAvgTicket}</strong> and <strong>₹{simSponsors.toLocaleString("en-IN")}</strong> in sponsorship backing, your gross receipts will be <strong>₹{simulation.totalInflows.toLocaleString("en-IN")}</strong> against <strong>₹{simulation.totalExpenses.toLocaleString("en-IN")}</strong> in fixed and variable operational costs.
-            </p>
-            <p className="font-mono text-xs text-slate-600 font-semibold">
-              Break-even is achieved at <strong>{simulation.breakEven} participants</strong>. Each additional participant yields <strong>+₹{Math.max(100, simAvgTicket - 460)}</strong> in pure cashflow contribution.
-            </p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ScenarioMetric label="Projected revenue" value={money(simulation.projectedRevenue)} />
+            <ScenarioMetric label="Projected expenses" value={money(simulation.projectedExpenses)} />
+            <ScenarioMetric label="Projected net" value={money(simulation.net)} tone={simulation.net >= 0 ? "positive" : "negative"} />
+            <ScenarioMetric label="Break-even riders" value={simulation.breakEven == null ? "Not calculable" : simulation.breakEven.toLocaleString("en-IN")} />
           </div>
+
+          <p className="flex items-start gap-2 rounded-xl border border-[#c7e0f4] bg-[#f5faff] p-4 text-xs leading-5 text-slate-700">
+            <Target className="mt-0.5 h-4 w-4 shrink-0 text-[#0078d4]" aria-hidden="true" />
+            Each rider contributes {money(simulation.contribution)} toward fixed costs at these assumptions. Break-even is unavailable if average fee does not exceed variable cost per rider.
+          </p>
         </div>
 
-        {/* MODAL FOOTER */}
-        <div className="flex items-center justify-end gap-3 border-t border-slate-200 bg-[#FAF9F6] px-6 py-3.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl bg-[#0078d4] hover:bg-[#005a9e] px-5 py-2 text-xs font-bold text-white transition shadow-xs"
-          >
-            Done
-          </button>
-        </div>
-      </div>
+        <footer className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3.5 sm:px-6">
+          <button type="button" onClick={onClose} className="rounded-lg bg-[#0078d4] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#005a9e]">Done</button>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function ScenarioInput({ label, value, onChange }) {
+  return (
+    <label className="block rounded-xl border border-slate-200 p-4">
+      <span className="text-xs font-bold text-slate-700">{label}</span>
+      <input type="number" min="0" step="1" value={value} onChange={(event) => onChange(Math.max(0, Number(event.target.value) || 0))} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-lg font-bold text-slate-950 focus:border-[#0078d4] focus:outline-none focus:ring-2 focus:ring-[#0078d4]/20" />
+    </label>
+  );
+}
+
+function ScenarioMetric({ label, value, tone }) {
+  const toneClass = tone === "positive" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : tone === "negative" ? "border-rose-200 bg-rose-50 text-rose-900" : "border-slate-200 bg-white text-slate-950";
+  return (
+    <div className={`rounded-xl border p-4 ${toneClass}`}>
+      <p className="text-xs font-semibold opacity-75">{label}</p>
+      <p className="mt-1 font-mono text-lg font-black">{value}</p>
     </div>
   );
 }

@@ -3,6 +3,34 @@ const fs = require("fs");
 const { resolveProfileImage } = require("../services/profileMedia");
 const { parseSchema, visitorEventSchema } = require("../services/validation");
 
+const PUBLIC_SETTING_KEYS = [
+  "event_date",
+  "event_start_time",
+  "event_location",
+  "edition_label",
+  "registration_open",
+  "registration_tentative_date",
+  "partner_applications_open",
+  "vendor_applications_open",
+  "early_bird_limit",
+  "early_bird_enabled",
+  "race_categories",
+  "hero_images",
+  "feature_section",
+  "prize_pool",
+  "participant_kit",
+  "sections",
+  "social_links",
+];
+
+function toPublicSettings(settings = {}) {
+  return Object.fromEntries(
+    PUBLIC_SETTING_KEYS
+      .filter((key) => Object.prototype.hasOwnProperty.call(settings, key))
+      .map((key) => [key, settings[key]])
+  );
+}
+
 function createContentRouter({ repository, config }) {
   const router = express.Router();
 
@@ -35,7 +63,15 @@ function createContentRouter({ repository, config }) {
     res.set("Cache-Control", "no-cache, no-store, must-revalidate");
     res.set("Pragma", "no-cache");
     res.set("Expires", "0");
-    res.json(settings);
+    res.json(toPublicSettings(settings));
+  });
+
+  router.get("/registration-availability", async (_req, res) => {
+    const operations = await repository.getRegistrationOperations();
+    res.set("Cache-Control", "no-cache, no-store, must-revalidate");
+    res.set("Pragma", "no-cache");
+    res.set("Expires", "0");
+    res.json(operations.availability);
   });
 
   router.post("/visits", async (req, res) => {
@@ -58,4 +94,5 @@ function createContentRouter({ repository, config }) {
 
 module.exports = {
   createContentRouter,
+  toPublicSettings,
 };

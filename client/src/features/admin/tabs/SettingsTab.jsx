@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import React, { useEffect, useCallback } from "react";
 import { LoadingIndicator } from "../../../components/LoadingIndicator";
 import { Button } from "../../../components/ui/button";
@@ -6,7 +7,6 @@ import { Save, CheckCircle2 } from "lucide-react";
 import {
   SettingsNavTabs,
   LogisticsSection,
-  RaceCategoriesSection,
   PrizesAndKitSection,
   VisualsSection,
   SocialLinksSection,
@@ -18,7 +18,6 @@ import {
   saveAdminSettings,
   setActiveSectionTab,
   updateField as updateFieldAction,
-  updateRaceCategory as updateRaceCategoryAction,
   toggleSection as toggleSectionAction,
   updateSocialLink as updateSocialLinkAction,
 } from "../../../store/slices/settingsSlice";
@@ -30,6 +29,7 @@ export function SettingsTab({ accessToken: propAccessToken, onFeedback }) {
 
   const {
     data: settings,
+    savedData,
     activeSectionTab,
     loading,
     saving,
@@ -39,18 +39,13 @@ export function SettingsTab({ accessToken: propAccessToken, onFeedback }) {
 
   useEffect(() => {
     dispatch(fetchAdminSettings(accessToken));
-  }, [dispatch, accessToken]);
+  }, [dispatch, Boolean(accessToken)]);
+
+  useUnsavedChanges(Boolean(settings && savedData && JSON.stringify(settings) !== JSON.stringify(savedData)));
 
   const updateField = useCallback(
     (key, value) => {
       dispatch(updateFieldAction({ key, value }));
-    },
-    [dispatch]
-  );
-
-  const updateRaceCategory = useCallback(
-    (categoryName, field, value) => {
-      dispatch(updateRaceCategoryAction({ categoryName, field, value }));
     },
     [dispatch]
   );
@@ -76,29 +71,6 @@ export function SettingsTab({ accessToken: propAccessToken, onFeedback }) {
     [dispatch]
   );
 
-  const handleToggleEarlyBird = useCallback(
-    async (newEnabledState) => {
-      const updatedSettings = {
-        ...settings,
-        early_bird_enabled: newEnabledState,
-      };
-      dispatch(updateFieldAction({ key: "early_bird_enabled", value: newEnabledState }));
-      try {
-        const updated = await dispatch(
-          saveAdminSettings({ accessToken, settings: updatedSettings })
-        ).unwrap();
-        onFeedback?.(newEnabledState ? "Early Bird pricing enabled." : "Early Bird pricing disabled.");
-        try {
-          localStorage.setItem("nv_site_settings_updated", String(Date.now()));
-          window.dispatchEvent(new CustomEvent("nv:settings-updated", { detail: updated }));
-        } catch {}
-      } catch (err) {
-        onFeedback?.(err || "Failed to update Early Bird status.");
-      }
-    },
-    [dispatch, accessToken, settings, onFeedback]
-  );
-
   const submit = useCallback(
     async (event) => {
       if (event?.preventDefault) event.preventDefault();
@@ -119,6 +91,12 @@ export function SettingsTab({ accessToken: propAccessToken, onFeedback }) {
     [dispatch, accessToken, settings, onFeedback]
   );
 
+  if (error && !settings) return (
+    <div role="alert" className="rounded-xl border border-rose-200 bg-white p-5 text-sm text-slate-800">
+      <p>Website settings could not be loaded. {error}</p>
+      <Button className="mt-3" onClick={() => dispatch(fetchAdminSettings(accessToken))}>Retry loading</Button>
+    </div>
+  );
   if (loading || !settings) {
     return (
       <div className="py-20 flex justify-center rounded-2xl bg-white shadow-xs border border-slate-200">
@@ -173,15 +151,6 @@ export function SettingsTab({ accessToken: propAccessToken, onFeedback }) {
           <LogisticsSection
             settings={settings}
             updateField={updateField}
-          />
-        )}
-
-        {activeSectionTab === "categories" && (
-          <RaceCategoriesSection
-            settings={settings}
-            updateField={updateField}
-            updateRaceCategory={updateRaceCategory}
-            onToggleEarlyBird={handleToggleEarlyBird}
           />
         )}
 

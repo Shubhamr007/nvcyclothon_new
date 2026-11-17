@@ -1,7 +1,7 @@
 const ExcelJS = require("exceljs");
 
 /**
- * Generates an official multi-sheet Excel (.xlsx) audit workbook for CA & Board presentation.
+ * Generates a multi-sheet management finance workbook from current budget/status entries.
  */
 async function generateFinanceAuditWorkbook(financeSummary) {
   const workbook = new ExcelJS.Workbook();
@@ -36,9 +36,9 @@ async function generateFinanceAuditWorkbook(financeSummary) {
   };
 
   // ==========================================
-  // SHEET 1: EXECUTIVE AUDIT STATEMENT (P&L)
+  // SHEET 1: MANAGEMENT FINANCE SUMMARY (P&L ESTIMATE)
   // ==========================================
-  const sheetSummary = workbook.addWorksheet("Audit Statement", {
+  const sheetSummary = workbook.addWorksheet("Finance Summary", {
     views: [{ showGridLines: true }],
   });
 
@@ -59,14 +59,14 @@ async function generateFinanceAuditWorkbook(financeSummary) {
 
   sheetSummary.mergeCells("A2:C2");
   const subCell = sheetSummary.getCell("A2");
-  subCell.value = "3RD EDITION NV CYCLOTHON 2026 — STATEMENT OF INCOME & EXPENDITURE";
+  subCell.value = "3RD EDITION NV CYCLOTHON 2026 — MANAGEMENT INCOME & EXPENSE SUMMARY (NOT AN AUDIT)";
   subCell.font = { name: "Arial", size: 11, bold: true, color: { argb: "FF334155" } };
   subCell.alignment = { horizontal: "center" };
   sheetSummary.getRow(2).height = 22;
 
   sheetSummary.addRow([]);
-  sheetSummary.addRow(["Reference: NVC/AUDIT/2026-01", "", `Date Generated: ${new Date().toLocaleDateString("en-IN")}`]);
-  sheetSummary.addRow(["Auditing Standard: Event P&L Ledger", "", "Currency: INR (₹)"]);
+  sheetSummary.addRow(["Reference: NVC/MGMT/2026-01", "", `Date Generated: ${new Date().toLocaleDateString("en-IN")}`]);
+  sheetSummary.addRow(["Basis: Current entries; verify source documents", "", "Currency: INR (₹)"]);
   sheetSummary.addRow([]);
 
   // Section 1: Income
@@ -77,12 +77,12 @@ async function generateFinanceAuditWorkbook(financeSummary) {
     c.border = borderThin;
   });
 
-  const grossRev = financeSummary.grossRevenue || 1;
+  const grossRev = financeSummary.grossRevenue || 0;
   const incRows = [
-    ["1. Participant Ticket Registrations (Paid)", financeSummary.regRevenue, `${Math.round((financeSummary.regRevenue / grossRev) * 100)}%`],
-    ["2. Corporate & Club Delegations", financeSummary.delegationRevenue, `${Math.round((financeSummary.delegationRevenue / grossRev) * 100)}%`],
-    ["3. Brand Partnerships & Sponsorships", financeSummary.sponsorRevenue, `${Math.round((financeSummary.sponsorRevenue / grossRev) * 100)}%`],
-    ["4. Expo & Vendor Booth Registrations", financeSummary.vendorRevenue, `${Math.round((financeSummary.vendorRevenue / grossRev) * 100)}%`],
+    ["1. Participant Ticket Registrations (Paid)", financeSummary.regRevenue, `${grossRev ? Math.round((financeSummary.regRevenue / grossRev) * 100) : 0}%`],
+    ["2. Corporate & Club Delegations", financeSummary.delegationRevenue, `${grossRev ? Math.round((financeSummary.delegationRevenue / grossRev) * 100) : 0}%`],
+    ["3. Brand Partnerships & Sponsorships", financeSummary.sponsorRevenue, `${grossRev ? Math.round((financeSummary.sponsorRevenue / grossRev) * 100) : 0}%`],
+    ["4. Expo & Vendor Booth Registrations", financeSummary.vendorRevenue, `${grossRev ? Math.round((financeSummary.vendorRevenue / grossRev) * 100) : 0}%`],
   ];
 
   incRows.forEach((r) => {
@@ -91,7 +91,7 @@ async function generateFinanceAuditWorkbook(financeSummary) {
     row.eachCell((c) => { c.border = borderThin; });
   });
 
-  const totalIncRow = sheetSummary.addRow(["TOTAL GROSS INFLOWS (A)", financeSummary.grossRevenue, "100%"]);
+  const totalIncRow = sheetSummary.addRow(["TOTAL TRACKED REVENUE (A)", financeSummary.grossRevenue, grossRev ? "100%" : "0%"]);
   totalIncRow.font = darkBoldFont;
   totalIncRow.getCell(2).numFmt = "₹#,##,##0";
   totalIncRow.eachCell((c) => {
@@ -109,19 +109,19 @@ async function generateFinanceAuditWorkbook(financeSummary) {
     c.border = borderThin;
   });
 
-  const grossExp = financeSummary.grossExpenses || 1;
+  const grossExp = financeSummary.grossExpenses || 0;
   (financeSummary.expense_categories || []).forEach((cat) => {
     const catAmount = financeSummary.categoryExpenses[cat.id] || 0;
     const row = sheetSummary.addRow([
       cat.title,
       catAmount,
-      `${Math.round((catAmount / grossExp) * 100)}%`,
+      `${grossExp ? Math.round((catAmount / grossExp) * 100) : 0}%`,
     ]);
     row.getCell(2).numFmt = "₹#,##,##0";
     row.eachCell((c) => { c.border = borderThin; });
   });
 
-  const totalExpRow = sheetSummary.addRow(["TOTAL GROSS DISBURSEMENTS (B)", financeSummary.grossExpenses, "100%"]);
+  const totalExpRow = sheetSummary.addRow(["TOTAL PLANNED EXPENSES (B)", financeSummary.grossExpenses, grossExp ? "100%" : "0%"]);
   totalExpRow.font = darkBoldFont;
   totalExpRow.getCell(2).numFmt = "₹#,##,##0";
   totalExpRow.eachCell((c) => {
@@ -147,10 +147,10 @@ async function generateFinanceAuditWorkbook(financeSummary) {
   sheetSummary.addRow([]);
   sheetSummary.addRow([]);
 
-  // Signoff Block for Board & CA
+  // Internal review block; this workbook is not an audit opinion.
   const signRow1 = sheetSummary.addRow(["____________________________", "____________________________", "____________________________"]);
   signRow1.alignment = { horizontal: "center" };
-  const signRow2 = sheetSummary.addRow(["Treasurer / Finance Officer", "Race Director / President", "Statutory Auditor / CA"]);
+  const signRow2 = sheetSummary.addRow(["Treasurer / Finance Officer", "Race Director / President", "Finance Reviewer"]);
   signRow2.font = darkBoldFont;
   signRow2.alignment = { horizontal: "center" };
 

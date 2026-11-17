@@ -91,7 +91,12 @@ export function ChatMessageItem({
           </div>
         </div>
 
-        {!isUser && (
+        {!isUser && msg.status && msg.status !== 'completed' && (
+          <p className="mt-2 text-[10px] text-slate-500" role="status">
+            {msg.status === 'generating' ? 'Writing…' : msg.status === 'cancelled' ? 'Stopped · partial answer' : 'Interrupted · partial answer'}
+          </p>
+        )}
+        {!isUser && (!msg.status || msg.status === 'completed') && (
           <AiResponseFeedback
             messageId={msg.id || `msg_${idx}`}
             conversationId={activeConversationId}

@@ -1,4 +1,5 @@
 import React, { Component } from "react";
+import { reportClientError } from "../utils/clientDiagnostics";
 import { AlertTriangle, Home, RefreshCw, ChevronDown } from "lucide-react";
 
 /**
@@ -23,7 +24,8 @@ export class ErrorBoundary extends Component {
   componentDidCatch(error, errorInfo) {
     this.setState({ errorInfo });
     // Log crash details in non-production or for telemetry
-    console.error("ErrorBoundary caught an unhandled error:", error, errorInfo);
+    const reference = reportClientError({ module:"application", code:"CLIENT_RENDER_FAILED", error });
+    this.setState({ reference });
   }
 
   handleReset = () => {
@@ -67,11 +69,13 @@ export class ErrorBoundary extends Component {
               id="crash-boundary-heading"
               className="mt-4 text-2xl font-black uppercase tracking-tight text-neutral-900 sm:text-3xl dark:text-white"
             >
-              A Bump in the Road
+              This page could not be displayed
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
-              The page encountered an unexpected issue while rendering. Don't worry — your previous entries and event data are safe.
+              We could not display this page. Try reloading it. If the issue continues, share the support reference with the event team.
             </p>
+
+            {this.state.reference && <p className="mt-4 text-xs text-neutral-600 dark:text-neutral-300">Support reference: <code>{this.state.reference}</code></p>}
 
             {/* Action Buttons (Mobile-Friendly touch targets >= 44px) */}
             <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
@@ -94,7 +98,7 @@ export class ErrorBoundary extends Component {
             </div>
 
             {/* Collapsible Details for Debugging */}
-            {this.state.error && (
+            {import.meta.env.DEV && this.state.error && (
               <details className="mt-6 text-left border-t border-neutral-200/80 pt-4 dark:border-white/10">
                 <summary className="flex cursor-pointer items-center justify-between text-xs font-bold text-neutral-500 transition hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-white">
                   <span>Technical Diagnostic Info</span>

@@ -14,7 +14,9 @@
     "seed": "node src/initDb.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:email": "node scripts/verify-email.js"
+    "test:email": "node scripts/verify-email.js",
+    "db:migrate:admin-access": "node scripts/migrate-admin-access.js",
+    "db:cleanup:legacy-payments": "node scripts/cleanup-legacy-payments.js"
   },
   "keywords": [],
   "author": "",
@@ -23,13 +25,13 @@
   "dependencies": {
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
-    "csv-parse": "^5.6.0",
+    "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
     "helmet": "^8.3.0",
     "multer": "^2.2.0",
-    "nodemailer": "^9.0.5",
+    "nodemailer": "^10.5.0",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
     "pdfkit": "^0.19.1",
@@ -40,7 +42,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "nodemon": "^3.1.14",
+    "nodemon": "3.1.11",
     "supertest": "^7.2.2",
     "vitest": "^4.1.10"
   },

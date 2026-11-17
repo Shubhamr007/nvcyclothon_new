@@ -18,6 +18,7 @@ export class AppError extends Error {
     actionText = "Try Again",
     retryable = true,
     rawDetail = null,
+    requestId = null,
   }) {
     super(message);
     this.name = "AppError";
@@ -28,6 +29,7 @@ export class AppError extends Error {
     this.actionText = actionText;
     this.retryable = retryable;
     this.rawDetail = rawDetail;
+    this.requestId = requestId;
   }
 }
 
@@ -52,8 +54,8 @@ const STATUS_ERROR_MAP = {
   403: {
     code: "ERR_ACCESS_DENIED",
     title: "Action Not Permitted",
-    message: "Registrations or this action are currently closed or restricted. Wave allocations reopen soon.",
-    actionText: "View Schedule",
+    message: "This action is restricted or currently unavailable. Please check your access or contact the event team.",
+    actionText: "Check Access",
     retryable: false,
   },
   404: {
@@ -64,11 +66,11 @@ const STATUS_ERROR_MAP = {
     retryable: false,
   },
   409: {
-    code: "ERR_DUPLICATE_REGISTRATION",
-    title: "Already Registered",
-    message: "This email address or phone number is already registered for NV Cyclothon 2026. Check your inbox for your pass.",
-    actionText: "Check Email",
-    retryable: false,
+    code: "ERR_CONFLICT",
+    title: "Information Has Changed",
+    message: "This action conflicts with the current information. Refresh the details and try again.",
+    actionText: "Refresh Details",
+    retryable: true,
   },
   413: {
     code: "ERR_FILE_TOO_LARGE",
@@ -99,9 +101,9 @@ const STATUS_ERROR_MAP = {
     retryable: true,
   },
   503: {
-    code: "ERR_PAYMENT_UNAVAILABLE",
-    title: "Payment Gateway Updating",
-    message: "Our secure payment system is temporarily updating. No amount has been deducted. Please wait a moment and retry.",
+    code: "ERR_SERVICE_UNAVAILABLE",
+    title: "Service Temporarily Unavailable",
+    message: "The service is temporarily unavailable. Please try again in a moment.",
     actionText: "Try Again in a Moment",
     retryable: true,
   },
@@ -128,12 +130,13 @@ export function normalizeError(error) {
 
   // Already structured error from our fetch wrapper
   if (error && typeof error === "object" && error.name === "ApiError") {
-    const status = error.status || 500;
+    const status = error.status ?? 0;
     const rawDetail = String(error.rawDetail || error.message || "");
+    if(status===0 || error.code==='ERR_TIMEOUT' || status===408) return new AppError({ status, code:error.code || 'ERR_NETWORK_OFFLINE', title:status===408?'The Request Took Too Long':'Connection Problem', message:status===408?'The request took longer than expected. Please try again.':'We could not connect to the server. Check your connection and try again.', actionText:'Try Again', requestId:error.requestId });
     const base = STATUS_ERROR_MAP[status] || {
       code: "ERR_SERVER_ERROR",
       title: "Service Temporarily Unavailable",
-      message: "We encountered an unexpected server error. Our engineering team has been alerted. Please try again shortly.",
+      message: "We encountered an unexpected server error. Please try again shortly.",
       actionText: "Retry",
       retryable: true,
     };
@@ -142,6 +145,7 @@ export function normalizeError(error) {
     let customMessage = base.message;
     let customTitle = base.title;
     let customCode = error.code || base.code;
+    let customRetryable = base.retryable;
 
     const lower = rawDetail.toLowerCase();
 
@@ -150,14 +154,15 @@ export function normalizeError(error) {
       customTitle = "Too Many Attempts";
       customMessage =
         "You have made multiple registration attempts recently. Please pause for a few minutes before trying again.";
-    } else if (lower.includes("authentication") || lower.includes("cashfree") || status === 503) {
+    } else if (lower.includes("cashfree") || lower.includes("payment gateway")) {
       customCode = "ERR_PAYMENT_UNAVAILABLE";
       customTitle = "Payment Service Updating";
       customMessage =
-        "Our secure payment gateway is temporarily updating. No payment was deducted. Please wait a moment and try again.";
-    } else if (lower.includes("already registered") || lower.includes("already exists") || status === 409) {
+        "The payment service is temporarily unavailable. Please try again shortly.";
+    } else if (lower.includes("already registered") || (lower.includes("participant") && lower.includes("already exists"))) {
       customCode = "ERR_DUPLICATE_REGISTRATION";
       customTitle = "Already Registered";
+      customRetryable = false;
       customMessage =
         "A participant with this email address or phone number is already registered. If you already signed up, please check your inbox for your confirmation.";
     } else if (lower.includes("registration is currently closed") || (status === 403 && lower.includes("closed"))) {
@@ -178,8 +183,8 @@ export function normalizeError(error) {
       title: customTitle,
       message: customMessage,
       actionText: base.actionText,
-      retryable: base.retryable,
-      rawDetail,
+      retryable: customRetryable,
+      rawDetail, requestId: error.requestId,
     });
   }
 
@@ -208,7 +213,7 @@ export function normalizeError(error) {
     errLower.includes("networkerror") ||
     errLower.includes("network request failed") ||
     errLower.includes("internet") ||
-    !navigator.onLine
+    (typeof navigator !== "undefined" && navigator.onLine === false)
   ) {
     return new AppError({
       status: 0,

@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { HashNavigation } from "./components/HashNavigation.jsx";
 import { SiteFooter } from "./components/SiteFooter";
 import { SiteHeader } from "./components/SiteHeader";
 import { LoadingIndicator, LoadingScreen } from "./components/LoadingIndicator";
@@ -121,6 +122,7 @@ function PublicAppContent({ isCheckinRoute, theme, onToggleTheme }) {
   return (
       <div className="app-shell relative min-h-screen w-full max-w-full overflow-x-hidden">
         <Seo />
+        <HashNavigation />
         {!isCheckinRoute && <SiteHeader theme={theme} onToggleTheme={onToggleTheme} />}
         <main id="main-content" className="w-full max-w-full overflow-x-hidden">
           <ErrorBoundary>

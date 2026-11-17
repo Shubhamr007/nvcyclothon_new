@@ -40,7 +40,7 @@ export function ParticipantsTab({
   }, [adminKey]);
 
   useEffect(() => {
-    if (propRiders && propRiders.length > 0) {
+    if (Array.isArray(propRiders)) {
       setRiders(propRiders);
     } else if (adminKey && !hasFetchedRef.current) {
       hasFetchedRef.current = true;
@@ -49,10 +49,8 @@ export function ParticipantsTab({
   }, [propRiders, adminKey, fetchRiders]);
 
   const handleRefresh = useCallback(async () => {
-    if (propRefresh) {
-      await propRefresh();
-    }
-    await fetchRiders();
+    if (propRefresh) await propRefresh();
+    else await fetchRiders();
   }, [propRefresh, fetchRiders]);
 
   const handleFeedback = (msg) => {

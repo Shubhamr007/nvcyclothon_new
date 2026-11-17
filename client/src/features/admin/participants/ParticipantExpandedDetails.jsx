@@ -74,10 +74,10 @@ export function ParticipantExpandedDetails({
       isOpen={Boolean(rider)}
       onClose={onClose}
       title={rider.full_name}
-      subtitle={`Participant #${rider.id} · ${rider.ride_category || "Ride category unavailable"}`}
+      subtitle={`Participant #${rider.id}${rider.bib_number ? ` · Bib ${rider.bib_number}` : ""} · ${rider.ride_category || "Ride category unavailable"}`}
       icon={UserCheck}
       side="right"
-      width="max-w-[40vw] max-sm:max-w-[calc(100vw-1rem)]"
+      width="max-w-2xl"
       bodyClassName="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6"
       footer={(
         <div className="flex w-full justify-start">
@@ -87,7 +87,7 @@ export function ParticipantExpandedDetails({
         </div>
       )}
     >
-        <div className="space-y-5">
+        <div className="ops-participant-details space-y-5">
           {followupNeeded && <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-600">Need updated details from this participant?</p>
             <Button type="button" variant="outline" size="sm" onClick={() => onSendFollowupLink?.(rider.id)}>
@@ -181,6 +181,10 @@ export function ParticipantExpandedDetails({
               </div>
 
               <div className="space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-1">
+                  <span className="font-semibold text-slate-600">Email ownership</span>
+                  <span className="font-bold text-slate-900">{rider.email_verified_at ? "Verified by email code" : "Not verified (existing record)"}</span>
+                </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600 font-semibold">T-Shirt Size</span>
                   <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
@@ -335,7 +339,7 @@ export function ParticipantExpandedDetails({
                 <div className="flex items-center justify-between py-1 border-b border-slate-100">
                   <span className="text-slate-600 font-semibold">Registration Email</span>
                   <span className="font-bold text-slate-900">
-                    {rider.registration_email_status || "not sent"}
+                    {rider.registration_email_status === "sent" ? "Accepted by email provider" : rider.registration_email_status || "not sent"}
                   </span>
                 </div>
 

@@ -1,9 +1,11 @@
+const { randomUUID } = require("crypto");
 const { EventEmitter } = require("events");
 
 class AdminEventBus extends EventEmitter {
   constructor() {
     super();
     this.setMaxListeners(200);
+    this.serverId = randomUUID();
     this.revision = 1;
     this.lastEvent = {
       type: "system",
@@ -22,17 +24,17 @@ class AdminEventBus extends EventEmitter {
    * @param {Object} [event.data] - Optional metadata payload
    */
   publish({ type = "general", action = "updated", id = null, data = null }) {
+    const payload = this.receiveRemote({ type, action, id, data });
+    this.emit('outbound', payload);
+    return payload;
+  }
+
+  // Apply a remote invalidation to this worker's stream without echoing it to PostgreSQL.
+  receiveRemote({ type = 'general', action = 'updated', id = null, data = null }) {
     this.revision += 1;
-    const payload = {
-      type,
-      action,
-      id,
-      data,
-      timestamp: Date.now(),
-      revision: this.revision,
-    };
+    const payload = { serverId: this.serverId, type, action, id, data, timestamp: Date.now(), revision: this.revision };
     this.lastEvent = payload;
-    this.emit("admin_event", payload);
+    this.emit('admin_event', payload);
     return payload;
   }
 
@@ -56,18 +58,16 @@ class AdminEventBus extends EventEmitter {
     return this.lastEvent;
   }
 
-  getSyncStatus(analyticsSummary = {}) {
+  getSyncStatus() {
+    const { type, action, id, timestamp, revision } = this.lastEvent;
     return {
+      serverId: this.serverId,
       revision: this.revision,
       serverTime: Date.now(),
-      lastEvent: this.lastEvent,
-      analytics: {
-        total_registrations: analyticsSummary.total_registrations || 0,
-        approved_registrations: analyticsSummary.approved_registrations || 0,
-        total_revenue_inr: analyticsSummary.total_revenue_inr || 0,
-      },
+      lastEvent: { type, action, id, timestamp, revision },
     };
   }
+
 }
 
 // Singleton instance shared across the entire backend process

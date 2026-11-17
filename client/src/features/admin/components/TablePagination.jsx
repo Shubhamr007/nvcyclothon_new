@@ -16,8 +16,8 @@ export function TablePagination({
   const endIdx = Math.min(currentPage * pageSize, totalItems);
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-[#faf9f6] px-4 py-3 text-xs">
-      <div className="flex items-center gap-2 text-slate-600">
+    <div className="ops-pagination flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-[#faf9f6] px-4 py-3 text-xs">
+      <div className="flex flex-wrap items-center justify-center gap-2 text-slate-600">
         <span>
           Showing {startIdx} to {endIdx} of {totalItems} {itemLabel}
         </span>
@@ -37,7 +37,7 @@ export function TablePagination({
         </select>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <Button
           size="sm"
           variant="outline"

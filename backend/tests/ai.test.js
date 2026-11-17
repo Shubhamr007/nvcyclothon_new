@@ -35,6 +35,8 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
     adminToken = sessionRes.body.access_token;
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   afterAll(async () => {
     await runtime.close();
     vi.restoreAllMocks();
@@ -69,8 +71,8 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
 
     const res = await request(runtime.app)
       .get("/api/admin/ai/status")
-      .set("Authorization", `Bearer ${adminToken}`)
-      .expect(200);
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect({ status: res.status, body: res.body, fetchCalls: fetchSpy.mock.calls.map(([url]) => url) }).toMatchObject({ status: 200 });
 
     expect(res.body.enabled).toBe(true);
     expect(res.body.available).toBe(true);
@@ -199,7 +201,7 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
           json: async () => ({
             message: {
               role: "assistant",
-              content: "You have 120 confirmed riders in 100km Gran Fondo, and gross revenue is ₹1,45,000.",
+              content: "The current database results are available.",
             },
             model: "llama3.2:latest",
             total_duration: 500000000,
@@ -214,7 +216,7 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
       .set("Authorization", `Bearer ${adminToken}`)
       .send({
         messages: [
-          { role: "user", content: "What is our current 100km participation and revenue status?" },
+          { role: "user", content: "What is our current participation and revenue status?" },
         ],
         includeLiveContext: true,
       })
@@ -222,7 +224,7 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
 
     expect(res.body.message).toBeTruthy();
     expect(res.body.message.role).toBe("assistant");
-    expect(res.body.message.content).toContain("120 confirmed riders");
+    expect(res.body.message.content).toContain("current database results");
     expect(res.body.metricsSummary).toBeDefined();
 
     fetchSpy.mockRestore();
@@ -237,11 +239,19 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
 
     expect(statusRes.body.dimensions).toBeDefined();
 
+    expect(statusRes.body.approvedChunks).toBe(0);
+    const approvedOnly = await request(runtime.app)
+      .post("/api/admin/ai/rag/search")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ query: "emergency hospital phone number" }).expect(200);
+    expect(approvedOnly.body.results).toEqual([]);
+
+    // Drafts are available only through an explicit diagnostic request.
     // 2. Vector search for helmet safety rules
     const searchRes = await request(runtime.app)
       .post("/api/admin/ai/rag/search")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ query: "Are helmets compulsory for the 100km ride?" })
+      .send({ query: "Are helmets compulsory for the 60km ride?", includeDrafts: true })
       .expect(200);
 
     expect(searchRes.body.count).toBeGreaterThan(0);
@@ -252,7 +262,7 @@ describe("NV Cyclothon Admin AI Integration (Ollama)", () => {
     const emergencyRes = await request(runtime.app)
       .post("/api/admin/ai/rag/search")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ query: "emergency hospital phone number for ambulance" })
+      .send({ query: "emergency hospital phone number for ambulance", includeDrafts: true })
       .expect(200);
 
     expect(emergencyRes.body.count).toBeGreaterThan(0);

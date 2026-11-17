@@ -1,3 +1,4 @@
+const { ApiError } = require("../errors");
 /**
  * Shared Rate Limiting Storage Engine for Multi-Instance Deployments.
  * Supports MemoryStore (single instance / test fast-path) and
@@ -77,22 +78,22 @@ class DatabaseRateLimitStore {
   }
 
   async increment(scope, key, windowSeconds) {
-    if (!this.initialized) await this.init();
+    if (!this.initialized) {
+      if (!this.initialization) this.initialization = this.init().catch(error => { this.initialization = null; throw error; });
+      await this.initialization;
+    }
 
     if (this.repository?.pool && typeof this.repository.pool.query === "function") {
       try {
         const client = this.repository.pool;
-        await client.query(
-          "INSERT INTO rate_limit_hits (scope, key, hit_at) VALUES ($1, $2, NOW())",
-          [scope, key]
-        );
-
-        const { rows } = await client.query(
-          `SELECT COUNT(*)::int AS count FROM rate_limit_hits
-           WHERE scope = $1 AND key = $2
-           AND hit_at >= NOW() - ($3 || ' seconds')::interval`,
-          [scope, key, windowSeconds]
-        );
+        // Serialize each key across instances; insert + count must share a transaction.
+        const rows = await this.repository.withTransaction(async transaction => {
+          await transaction.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [`rate-limit:${scope}:${key}`]);
+          await transaction.query("INSERT INTO rate_limit_hits (scope, key, hit_at) VALUES ($1, $2, NOW())", [scope, key]);
+          const result = await transaction.query(`SELECT COUNT(*)::int AS count FROM rate_limit_hits
+            WHERE scope = $1 AND key = $2 AND hit_at > NOW() - ($3 || ' seconds')::interval`, [scope, key, windowSeconds]);
+          return result.rows;
+        });
 
         // Lazy cleanup every 5 minutes
         if (Date.now() - this.lastCleanup > 300000) {
@@ -107,7 +108,11 @@ class DatabaseRateLimitStore {
           ttlRemaining: windowSeconds,
         };
       } catch (err) {
-        console.warn("[RateLimitStore] DB check failed, using fallback:", err.message);
+        // Payment and registration limits must not silently reset on another worker.
+        if (scope.startsWith("registration-email-") || ["registration", "registration-followup", "payment-verify", "verify-order", "order-lookup"].includes(scope)) {
+          throw new ApiError(503, "Registration services are temporarily unavailable. Please retry shortly.", "REGISTRATION_UNAVAILABLE");
+        }
+        console.warn("[RateLimitStore] Shared rate limit unavailable; using local fallback");
         return this.memoryFallback.increment(scope, key, windowSeconds);
       }
     }

@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { EVENT } from "../features/cyclothon/constants";
+import { AssociationMarks } from "./AssociationMarks";
 import nvCyclothonLogo from "../../assets/NV_Cyclothon_logo.png";
-import associationLogo from "../../assets/Rewa_District_Cycyling_Association.jpeg";
 import { PolicyModal } from "./PolicyModal";
 import { SocialLinks } from "./SocialLinks";
 
@@ -18,7 +17,7 @@ export function SiteFooter() {
 
   return (
     <>
-      <footer className="border-t border-white/10 bg-[#071313] px-5 py-12 text-white/60 overflow-hidden">
+      <footer className="site-footer border-t border-white/10 bg-[#071313] px-5 py-12 text-white/60 overflow-hidden">
         <div className="mx-auto max-w-[1400px] space-y-8">
           {/* Social Media Channels Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">
@@ -27,7 +26,7 @@ export function SiteFooter() {
                 Follow the ride
               </p>
               <p className="text-sm font-bold text-white mt-0.5">
-                Stay connected with Vindhya's premier cycling movement
+                News and updates from the NV Cyclothon team
               </p>
             </div>
             <SocialLinks variant="pills" showLabels={true} />
@@ -39,12 +38,12 @@ export function SiteFooter() {
             <img src={nvCyclothonLogo} alt="NV Cyclothon" className="h-10 w-16 rounded object-cover" />
             <div className="flex flex-col">
               <span className="font-bold text-white tracking-wide">NV CYCLOTHON · 2026</span>
-              <span className="text-[11px] text-white/50">3rd Edition · Ride for Vindhya</span>
+              <span className="text-xs text-white/60">3rd Edition · Ride for Vindhya</span>
             </div>
           </div>
 
           {/* Legal & Policy Links */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-white/70">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-white/80">
             <button
               type="button"
               onClick={() => openPolicy("refund")}
@@ -86,18 +85,13 @@ export function SiteFooter() {
           </div>
 
 
-          {/* Association */}
-          <div className="flex items-center gap-2">
-            <img
-              src={associationLogo}
-              alt="Rewa District Cycling Association"
-              className="h-8 w-8 rounded-full bg-white object-cover"
-            />
-            <span className="text-right">In association with {EVENT.association}</span>
+          <div className="space-y-3">
+            <p className="text-xs font-semibold">In association with</p>
+            <AssociationMarks />
           </div>
         </div>
         </div>
-        <div className="mx-auto mt-6 max-w-[1400px] border-t border-white/5 pt-4 text-center text-[10px] text-white/40">
+        <div className="mx-auto mt-6 max-w-[1400px] border-t border-white/10 pt-4 text-center text-xs text-white/70">
           © 2026 NV Cyclothon. All rights reserved. Registration fees are strictly non-refundable and non-transferable under all circumstances.
         </div>
       </footer>

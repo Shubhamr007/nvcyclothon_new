@@ -1,6 +1,9 @@
+import {useAppSelector} from "../../../store/hooks";
+import {can} from "../permissions";
 import React from "react";
 
 export function LogisticsSection({ settings, updateField }) {
+  const user = useAppSelector(state=>state.auth.user);
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-6">
       <h3 className="text-base font-bold text-slate-900 border-b border-slate-200 pb-3">
@@ -13,6 +16,8 @@ export function LogisticsSection({ settings, updateField }) {
             Event Date
           </label>
           <input
+            disabled={!can(user,"finance.write")}
+            title={!can(user,"finance.write") ? "Only Finance and Owners can change the event date." : undefined}
             type="date"
             value={settings.event_date || ""}
             onChange={(e) => updateField("event_date", e.target.value)}

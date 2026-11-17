@@ -17,18 +17,18 @@ export function EventUpdates() {
   const guests = Array.isArray(content?.guests) ? content.guests : [];
   if (!offers.length && !guests.length) return null;
   return (
-    <section className="bg-[#071313] px-4 py-16 sm:px-6 sm:py-20 lg:px-8 text-white overflow-hidden">
+    <section className="event-contrast px-4 py-16 sm:px-6 sm:py-20 lg:px-8 text-white overflow-hidden">
       <div className="mx-auto max-w-[1400px]">
         {offers.length > 0 && (
           <div>
-            <p className="text-xs font-black tracking-[.2em] text-[#d9ff38] uppercase">
+            <p className="text-xs font-black tracking-[.2em] event-accent uppercase">
               Event offers
             </p>
             <div className="mt-5 grid gap-4 md:grid-cols-3">
               {offers.map((offer) => (
                 <article
                   key={offer.id}
-                  className="rounded-2xl bg-white p-6 text-[#071313]"
+                  className="rounded-2xl event-panel p-6 event-ink"
                 >
                   <h2 className="text-2xl font-black">{offer.title}</h2>
                   {offer.description && (
@@ -37,7 +37,7 @@ export function EventUpdates() {
                     </p>
                   )}
                   {offer.code && (
-                    <p className="mt-5 inline-block rounded bg-[#d9ff38] px-3 py-2 text-xs font-black tracking-wider">
+                    <p className="mt-5 inline-block rounded event-highlight px-3 py-2 text-xs font-black tracking-wider">
                       USE {offer.code}
                     </p>
                   )}
@@ -58,7 +58,7 @@ export function EventUpdates() {
                   className="rounded-2xl border border-white/15 p-6"
                 >
                   <h2 className="text-2xl font-black">{guest.name}</h2>
-                  <p className="mt-1 text-sm font-bold text-[#d9ff38]">
+                  <p className="mt-1 text-sm font-bold event-accent">
                     {guest.designation}
                   </p>
                   {guest.bio && (

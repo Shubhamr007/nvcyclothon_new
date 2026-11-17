@@ -39,7 +39,7 @@ export const deleteSelectedVendors = createAsyncThunk(
   async ({ accessToken, ids }, { rejectWithValue }) => {
     try {
       const result = await bulkDeleteAdminRecords(accessToken, "vendor", ids);
-      return { result, deletedIds: ids };
+      return { result, deletedIds: result.deleted_ids || [] };
     } catch (err) {
       return rejectWithValue(err.message || "Failed to delete vendor applications.");
     }
@@ -116,15 +116,18 @@ export const vendorsSlice = createSlice({
   extraReducers: (builder) => {
     builder
       // Fetch Vendors
-      .addCase(fetchVendors.pending, (state) => {
+      .addCase(fetchVendors.pending, (state, action) => {
+        state.fetchRequestId = action.meta.requestId;
         state.loading = true;
         state.error = null;
       })
       .addCase(fetchVendors.fulfilled, (state, action) => {
+        if (state.fetchRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.items = action.payload;
       })
       .addCase(fetchVendors.rejected, (state, action) => {
+        if (state.fetchRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.error = action.payload;
       })

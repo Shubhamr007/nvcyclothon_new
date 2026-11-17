@@ -1,3 +1,4 @@
+import { escapeCsvCell } from "./csvCell";
 /**
  * Unified file & CSV export utility for the Admin dashboard.
  * Encapsulates UTF-8 BOM encoding, field escaping, DOM link trigger, and ObjectURL cleanup.
@@ -21,11 +22,7 @@ export function downloadCsvFile(filename, headers, rows) {
     return false;
   }
 
-  const escapeField = (val) => {
-    if (val === null || val === undefined) return '""';
-    const str = String(val).replace(/"/g, '""');
-    return `"${str}"`;
-  };
+  const escapeField = escapeCsvCell;
 
   const headerRow = headers.map(escapeField).join(",");
   const dataRows = rows.map((row) => row.map(escapeField).join(","));

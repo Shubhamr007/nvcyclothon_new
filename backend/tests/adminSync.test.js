@@ -36,7 +36,9 @@ describe("Admin Real-Time Sync & Events", () => {
     expect(res.status).toBe(401);
   });
 
-  it("returns revision and analytics on /api/admin/sync/status with bearer token", async () => {
+  it("returns revision metadata without querying analytics or participant data", async () => {
+    const analyticsSpy = vi.spyOn(runtime.repository, 'getAnalytics');
+    const registrationsSpy = vi.spyOn(runtime.repository, 'listRegistrations');
     const res = await request(runtime.app)
       .get("/api/admin/sync/status")
       .set("Authorization", `Bearer ${adminToken}`);
@@ -45,16 +47,19 @@ describe("Admin Real-Time Sync & Events", () => {
     expect(res.body).toHaveProperty("revision");
     expect(res.body).toHaveProperty("serverTime");
     expect(res.body).toHaveProperty("lastEvent");
-    expect(res.body).toHaveProperty("analytics");
+    expect(res.body).toHaveProperty("serverId");
+    expect(res.body).not.toHaveProperty("analytics");
+    expect(analyticsSpy).not.toHaveBeenCalled();
+    expect(registrationsSpy).not.toHaveBeenCalled();
+    analyticsSpy.mockRestore(); registrationsSpy.mockRestore();
     expect(typeof res.body.revision).toBe("number");
   });
 
-  it("allows query token authentication for SSE stream handshake", async () => {
+  it("rejects query-string credentials to avoid leaking tokens into logs", async () => {
     const res = await request(runtime.app)
       .get(`/api/admin/sync/status?token=${adminToken}`);
 
-    expect(res.status).toBe(200);
-    expect(res.body).toHaveProperty("revision");
+    expect(res.status).toBe(401);
   });
 
   it("increments revision and broadcasts events when adminEvents.publish is called", () => {

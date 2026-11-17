@@ -12,7 +12,7 @@ const initialState = {
     routeFilter: "all",
     statusFilter: "all",
     page: 1,
-    pageSize: 20,
+    pageSize: 15,
     qrModalRider: null,
     copiedId: null,
   },

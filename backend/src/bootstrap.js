@@ -10,10 +10,12 @@ async function buildApplication({ env = process.env, logger = console } = {}) {
   const repository = createRepository(config);
 
   await repository.init();
-  await repository.seedProducts(CATALOGUE);
-  await repository.seedOrganizingMembers();
-  await repository.seedSponsorshipTiers();
-  await repository.seedGalleryItems();
+  if (config.seedDefaultsOnStartup) {
+    await repository.seedProducts(CATALOGUE);
+    await repository.seedOrganizingMembers();
+    await repository.seedSponsorshipTiers();
+    await repository.seedGalleryItems();
+  }
   await repository.ensureAdminUser(config.adminUsername, config.adminBootstrapPassword);
 
   const { initRagTable } = require("./db/ragRepository");
@@ -21,15 +23,25 @@ async function buildApplication({ env = process.env, logger = console } = {}) {
   await initRagTable(repository);
   void initKnowledgeBase(config, repository).catch(() => {});
 
+  let adminEventBridge;
+  if (repository.pool) {
+    const { createAdminEventBridge } = require('./services/adminEventBridge');
+    adminEventBridge = createAdminEventBridge({ pool: repository.pool, logger });
+    await adminEventBridge.start();
+  }
+
   const emailService = createEmailService(config, logger);
   const cashfreeService = createCashfreeService(config);
-  const { app, rateLimiter } = createApp({
+  const { app, rateLimiter, jobQueue, jobsReady } = createApp({
     config,
     repository,
     emailService,
     cashfreeService,
     logger,
   });
+
+  await jobsReady;
+  await jobQueue.start();
 
   return {
     app,
@@ -39,6 +51,8 @@ async function buildApplication({ env = process.env, logger = console } = {}) {
       rateLimiter.reset();
     },
     async close() {
+      await jobQueue.stop();
+      await adminEventBridge?.stop();
       await repository.close();
     },
   };

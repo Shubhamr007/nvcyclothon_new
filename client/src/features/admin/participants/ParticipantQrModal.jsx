@@ -38,6 +38,7 @@ export function ParticipantQrModal({ rider, onClose }) {
           </div>
         </div>
 
+        {rider.bib_number && <p className="mb-2 font-mono text-4xl font-black text-slate-900">{rider.bib_number}</p>}
         <h3 className="text-base font-bold text-slate-900">{rider.full_name}</h3>
         <p className="text-xs text-slate-500 font-medium">{rider.ride_category}</p>
         <p className="mt-1 text-[11px] font-mono text-slate-400">

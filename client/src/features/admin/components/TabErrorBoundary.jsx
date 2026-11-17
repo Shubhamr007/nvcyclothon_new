@@ -1,4 +1,5 @@
 import React from "react";
+import { reportClientError } from "../../../utils/clientDiagnostics";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 
@@ -13,7 +14,8 @@ export class TabErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    console.error("Tab render error caught by TabErrorBoundary:", error, errorInfo);
+    const reference = reportClientError({ module: `admin-tab.${this.props.tabKey || "unknown"}`, code:"CLIENT_RENDER_FAILED", error });
+    this.setState({ reference });
   }
 
   componentDidUpdate(prevProps) {
@@ -41,9 +43,10 @@ export class TabErrorBoundary extends React.Component {
               Something went wrong loading this section
             </h3>
             <p className="mt-1 text-xs text-slate-500 leading-relaxed">
-              {this.state.error?.message || "An unexpected error occurred while rendering this tab."}
+              This section could not be displayed. Try again. If the issue continues, share the support reference with your administrator.
             </p>
           </div>
+          {this.state.reference && <p className="text-xs text-slate-600">Support reference: <code>{this.state.reference}</code></p>}
           <div className="pt-2">
             <Button
               type="button"

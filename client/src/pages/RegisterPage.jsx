@@ -1,54 +1,48 @@
+import { useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, CalendarDays, MapPin, ShieldCheck, Check } from "lucide-react";
+import { initialRideCategory } from "../features/cyclothon/registrationSteps";
 import { RegistrationForm } from "../features/cyclothon/components/RegistrationForm";
-import { EVENT, RIDE_OPTIONS } from "../features/cyclothon/constants";
-import { formatEventDate, useSiteSettings } from "../state/SiteSettingsContext";
-import cyclothonHero from "../assets/nv-cyclothon-hero.webp";
+import { EventMomentum } from "../features/cyclothon/components/EventMomentum";
+import { EVENT } from "../features/cyclothon/constants";
+import { rideAgeLabel } from "../features/cyclothon/rideOptions";
+import { formatEventDate, useSiteSettings, getMergedRideOptions } from "../state/SiteSettingsContext";
+import { useTheme } from "../state/ThemeContext";
+import "../features/cyclothon/registration.css";
+
+import "../features/cyclothon/eventTypography.css";
 
 export function RegisterPage() {
   const { settings } = useSiteSettings();
-  const route = new URLSearchParams(window.location.search).get("route");
-  const initialRoute = RIDE_OPTIONS.some((option) => option.distance === route)
-    ? route
-    : "60 Km Road Challenge";
+  const { theme } = useTheme();
+  const reduce = useReducedMotion();
+  const initialRoute = initialRideCategory(window.location.search);
+  const [category, setCategory] = useState(initialRoute);
+  const rides = getMergedRideOptions(settings.race_categories, settings.early_bird_enabled, settings.registration_availability);
+  const selected = rides.find((ride) => ride.distance === category);
   return (
-    <main className="relative isolate min-h-screen overflow-hidden bg-[#071313] px-3 pb-8 pt-[5.25rem] text-white sm:px-6 sm:pb-20 sm:pt-32 lg:px-8">
-      <img
-        src={cyclothonHero}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-35"
-      />
-      <div className="absolute inset-0 -z-10 bg-[linear-gradient(110deg,rgba(7,19,19,.98)_0%,rgba(7,19,19,.92)_42%,rgba(7,19,19,.72)_100%)]" />
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_12%_18%,rgba(217,255,56,.18),transparent_25%),radial-gradient(circle_at_90%_75%,rgba(255,95,61,.2),transparent_30%)]" />
-
-      <div className="mx-auto grid max-w-[1300px] gap-5 sm:gap-7 lg:grid-cols-[.78fr_1.22fr] lg:gap-12">
-        <aside className="self-start rounded-2xl border border-white/10 bg-[#071313]/35 p-4 backdrop-blur-[2px] sm:border-0 sm:bg-transparent sm:p-2 lg:sticky lg:top-28">
-          <p className="text-[11px] font-black tracking-[.22em] text-[#d9ff38] uppercase">
-            Your next finish line
-          </p>
-          <h1 className="mt-3 text-[2.55rem] font-black leading-[.86] tracking-[-.06em] uppercase sm:mt-4 sm:text-6xl">
-            Get <span className="text-white/65">in</span>
-            <br />
-            the <span className="text-[#ff5f3d]">ride.</span>
-          </h1>
-          <p className="mt-4 max-w-sm text-[13px] leading-5 text-white/75 sm:mt-7 sm:text-sm sm:leading-6">
-            Challenge riders receive a jersey, medal, bib, e-certificate, hydration,
-            medical support and photography. Every route has its own event kit.
-          </p>
-          <div className="mt-5 border-l-2 border-[#d9ff38] pl-3 text-[13px] leading-5 sm:mt-8 sm:pl-4 sm:text-sm sm:leading-normal">
-            <b>{formatEventDate(settings.event_date) || EVENT.date}</b>
-            <br />
-            <span className="text-white/70">
-              {settings.event_location || EVENT.location} · {settings.event_start_time || EVENT.startTime}
-            </span>
+    <div className="participant-registration registration-page" data-registration-theme={theme}>
+      <div className="registration-layout">
+        <motion.aside className="registration-story" initial={reduce ? false : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .5 }}>
+          <a href="/#routes" className="registration-back"><ArrowLeft size={17} aria-hidden="true" /> Back to the rides</a>
+          <p className="registration-kicker">{EVENT.name} · {settings.edition_label || EVENT.editionLabel}</p>
+          <h1>Your next<br /><em>great story.</em><br /><span>Starts here.</span></h1>
+          <p className="registration-intro">A morning on two wheels. A challenge to remember. Choose <strong>your ride</strong> and make the start line yours.</p>
+          <a href="#register" className="registration-start">Start your entry →</a>
+          <div className="registration-event-facts"><p><CalendarDays size={18} aria-hidden="true" /><span><strong>{formatEventDate(settings.event_date) || EVENT.date}</strong><small>{settings.event_start_time || EVENT.startTime}</small></span></p><p><MapPin size={18} aria-hidden="true" /><span>{settings.event_location || EVENT.location}</span></p></div>
+          <EventMomentum compact />
+          <div className="registration-ticket" aria-live="polite">
+            <p className="registration-kicker">Your ride preview</p><h2>{selected ? selected.title : "Find your kind of ride."}</h2>
+            {selected ? <><div className="registration-ticket-facts"><strong>{selected.length}</strong><span>{rideAgeLabel(selected)}</span></div><p className="registration-ticket-price">{selected.fee}</p><ul>{selected.kit.slice(0,4).map((item) => <li key={item}><Check size={15} aria-hidden="true" />{item}</li>)}</ul><p className="registration-ticket-note">Your final fee and available place are checked before payment.</p></> : <p className="registration-ticket-note">60 km Road Challenge · 30 km MTB Challenge · 10 km Green Ride · Kid-o-thon</p>}
           </div>
-        </aside>
-        <section
-          aria-labelledby="registration-heading"
-          className="rounded-2xl border border-white/15 bg-[#f4f1e9]/[.98] p-3.5 text-[#071313] shadow-2xl shadow-black/30 backdrop-blur-sm sm:p-6 md:p-9"
-        >
-          <RegistrationForm initialRoute={initialRoute} />
+        </motion.aside>
+        <section id="register" aria-labelledby="registration-heading" className="registration-form-panel">
+          <div className="registration-form-intro"><span>01 Choose · 02 Your details · 03 Review</span><p>A few details.<br /><strong>One unforgettable morning.</strong></p></div>
+          <RegistrationForm initialRoute={initialRoute} onCategoryChange={setCategory} />
+          <div className="registration-payment-note"><ShieldCheck size={22} aria-hidden="true" /><p><strong>Review first. Pay securely.</strong><br />Cashfree processes your payment. Your entry is confirmed after verification.</p></div>
+          <p className="registration-guardian-note">Registering a rider under 18? Have their <strong>parent or lawful guardian’s contact details</strong> ready. They must accompany the rider at the event.</p>
         </section>
       </div>
-    </main>
+    </div>
   );
 }

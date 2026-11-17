@@ -42,7 +42,8 @@ export const EventDayRaceRosterRow = React.memo(function EventDayRaceRosterRow({
         />
       </td>
       <td className="py-3 px-3 text-center font-mono font-medium text-slate-600">
-        #{rider.id}
+        <div>#{rider.id}</div>
+        <div className="mt-1 text-base font-bold text-blue-800">{rider.bib_number || '—'}</div>
       </td>
       <td className="py-3 px-4">
         <div className="font-semibold text-sm text-slate-900">{rider.full_name}</div>
@@ -114,7 +115,7 @@ export const EventDayRaceRosterRow = React.memo(function EventDayRaceRosterRow({
         )}
       </td>
       <td className="py-3 px-3 text-center print:hidden" onClick={(e) => e.stopPropagation()}>
-        {rider.checkin_token && hasRiderPass ? (
+        {rider.checkin_token && (hasRiderPass || rider.bib_number) ? (
           <button
             type="button"
             onClick={() => onShowQr(rider)}

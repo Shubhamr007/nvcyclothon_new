@@ -19,11 +19,14 @@ function createCashfreeService(config) {
   }
 
   async function request(path, options = {}) {
+    if (!config.cashfreeEnabled || (config.environment === "production" && config.cashfreeEnvironment !== "production")) {
+      throw new ApiError(503, "Secure payment services are unavailable. Please contact the event team.", "PAYMENT_PROVIDER_UNAVAILABLE");
+    }
     let response;
     try {
-      response = await fetch(`${baseUrl}${path}`, options);
+      response = await fetch(`${baseUrl}${path}`, { ...options, signal: AbortSignal.timeout(15000) });
     } catch (networkError) {
-      throw new ApiError(503, `Unable to reach Cashfree: ${networkError.message}`);
+      throw new ApiError(503, "Payment services are temporarily unavailable. Please retry your existing checkout shortly.", "PAYMENT_PROVIDER_UNAVAILABLE");
     }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -48,6 +51,9 @@ function createCashfreeService(config) {
           503,
           "Cashfree API credentials are missing. Please add your CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET to backend/.env."
         );
+      }
+      if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+        throw new ApiError(503, "This category does not have a payable fee configured. Please contact the event team.", "CHECKOUT_FEE_UNAVAILABLE");
       }
       const phone = String(customer.phone || "").replace(/\D/g, "").slice(-10);
       // Cashfree strictly requires expiry time to be > 15 minutes and < 30 days from now.
@@ -92,6 +98,8 @@ function createCashfreeService(config) {
       if (success) return {
         state: "paid",
         paymentId: String(success.cf_payment_id),
+        amount: success.payment_amount,
+        currency: success.payment_currency,
         bankReference: success.bank_reference ? String(success.bank_reference) : null,
         paymentTime: success.payment_time || null,
         paymentMethod: success.payment_group || null,

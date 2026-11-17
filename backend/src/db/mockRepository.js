@@ -1,3 +1,8 @@
+const { paymentNeedsReview } = require("../services/registrationPayment");
+const {transactionContext,getTransaction} = require("../services/adminAudit");
+const { assertRegistrationTransition } = require("../services/registrationTransitions");
+const { parseVisitorRange, buildVisitorAnalytics } = require("../services/visitorAnalytics");
+const { planBibAssignments } = require("../services/bibNumbers");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const {
@@ -13,6 +18,7 @@ const {
   ValidationError,
 } = require("../errors");
 const { DEFAULT_EVENT_BUDGET, calculateFinancialTotals } = require("../services/defaultBudget");
+const { activeSeatCounts, buildRegistrationAvailability, effectiveEventCapacity, currentRegistrationPrice, mergeRaceCategories } = require("../services/registrationOperations");
 
 function defaultSiteSettings() {
   const sections = {};
@@ -30,6 +36,7 @@ function defaultSiteSettings() {
     vendor_applications_open: true,
     early_bird_limit: EARLY_BIRD_LIMIT,
     early_bird_enabled: true,
+    event_capacity: 500,
     race_categories: {
       "60 Km Road Challenge": {
         capacity: 100,
@@ -72,14 +79,26 @@ function defaultSiteSettings() {
       body: "",
       image_url: "",
     },
-    prize_pool: { enabled: false, eyebrow: "Prize pool", title: "Ride for the podium.", body: "", total: "", prizes: [], terms: "" },
+    prize_pool: {
+      enabled: true,
+      eyebrow: "60 Km Road Challenge",
+      title: "Cash prizes",
+      body: "One podium allocation for the top three finishers.",
+      total: "₹37,000",
+      prizes: [
+        { label: "1st place", amount: "₹21,000", detail: "60 Km Road Challenge" },
+        { label: "2nd place", amount: "₹10,000", detail: "60 Km Road Challenge" },
+        { label: "3rd place", amount: "₹6,000", detail: "60 Km Road Challenge" },
+      ],
+      terms: "",
+    },
     participant_kit: {
       enabled: true,
-      eyebrow: "Every rider receives",
+      eyebrow: "Included with your category",
       title: "Your ride-day kit.",
-      body: "Every registered participant receives these essentials on race day.",
-      items: ["Event jersey", "Rider bib", "Finisher medal", "E-certificate", "Hydration support"],
-      note: "Included with every registered category.",
+      body: "Each ride has its own kit. Check the inclusions for your selected category.",
+      items: ["Category-specific rider kit", "See your selected category for inclusions"],
+      note: "Jerseys are included with the 60 km Road and 30 km MTB challenges.",
     },
     sections,
     social_links: { ...DEFAULT_SOCIAL_LINKS },
@@ -112,11 +131,17 @@ function mergeSiteSettings(current, patch) {
     const base = current.race_categories || defaultSiteSettings().race_categories;
     const merged = { ...base };
     for (const [key, value] of Object.entries(patch.race_categories)) {
+      if (!Object.hasOwn(RACE_CATEGORIES, key)) throw new ValidationError("Select a valid race category");
       if (value && typeof value === "object") {
         merged[key] = {
           ...(merged[key] || {}),
           ...value,
         };
+      }
+    }
+    for (const category of Object.values(merged)) {
+      if (category.min_age != null && category.max_age != null && category.min_age > category.max_age) {
+        throw new ValidationError("Minimum age cannot exceed maximum age");
       }
     }
     next.race_categories = merged;
@@ -161,6 +186,8 @@ class MockRepository {
       orders: [],
       order_items: [],
       cyclothon_registrations: [],
+      bib_number_counters: {},
+      admin_browser_sessions: {},
       volunteer_checkin_logs: [],
       event_offers: [],
       chief_guests: [],
@@ -173,6 +200,7 @@ class MockRepository {
       participation_certificates: [],
       registration_email_deliveries: [],
       registration_followup_tokens: [],
+      registration_email_verifications: [],
       admin_users: [],
       page_visits: [],
       partner_applications: [],
@@ -217,6 +245,18 @@ class MockRepository {
   }
 
   async init() {}
+
+  async withTransaction(work) {
+    if (getTransaction(this)) return work();
+    const previous = this.transactionLock || Promise.resolve();
+    let unlock;
+    this.transactionLock = new Promise(resolve => { unlock=resolve; });
+    await previous;
+    const snapshot=structuredClone({tables:this.tables,ids:this.ids,siteSettings:this.siteSettings});
+    try { return await transactionContext.run({repository:this,client:{}},()=>work()); }
+    catch(error) { Object.assign(this,snapshot); throw error; }
+    finally { unlock(); }
+  }
 
   async close() {}
 
@@ -265,8 +305,12 @@ class MockRepository {
       id: this.nextId("admin_users"),
       username,
       password_hash: await bcrypt.hash(bootstrapPassword, 4),
-      active: true,
+      active: true, role:"owner",
     });
+  }
+
+  async auditSnapshot(method,args) {
+    return require('../services/adminAuditSnapshot').auditSnapshot(this,method,args);
   }
 
   async getAdminUser(username) {
@@ -401,43 +445,29 @@ class MockRepository {
       }));
   }
 
-  calculateRegistrationFee(rideCategory, eventDate = "2026-11-22", customCategories = null, customEarlyBirdLimit = null, customEarlyBirdEnabled = null) {
+  calculateRegistrationFee(rideCategory, eventDate = "2026-11-22", customCategories = null, customEarlyBirdLimit = null, customEarlyBirdEnabled = null, eventCapacity = null) {
     const categories = customCategories || this.siteSettings?.race_categories || RACE_CATEGORIES;
     const category = categories[rideCategory] || RACE_CATEGORIES[rideCategory];
-    const categoryCount = this.tables.cyclothon_registrations.filter(
-      (item) => item.ride_category === rideCategory && item.status !== "cancelled"
-    ).length;
+    if (!category) throw new ValidationError("Select a valid race category");
+    const counts = activeSeatCounts(this.tables.cyclothon_registrations, new Date(this.now()));
+    const categoryCount = counts.byCategory[rideCategory]?.occupied || 0;
+    if (counts.occupied >= (eventCapacity || effectiveEventCapacity({ ...this.siteSettings, race_categories: categories }))) {
+      throw new ConflictError("Event capacity is full", "EVENT_CAPACITY_REACHED");
+    }
     if (categoryCount >= category.capacity) {
       throw new ConflictError(`${rideCategory} is full`);
     }
-    if (rideCategory === "Kid-o-thon") {
-      return category.regular;
-    }
-
-    const now = this.now();
-    const lastWeekStart = new Date(`${eventDate}T00:00:00.000Z`);
-    lastWeekStart.setUTCDate(lastWeekStart.getUTCDate() - 7);
-    if (now >= lastWeekStart) {
-      return category.last_week;
-    }
-
     const isEarlyBirdActive = typeof customEarlyBirdEnabled === "boolean"
       ? customEarlyBirdEnabled
       : (this.siteSettings?.early_bird_enabled !== false);
-    if (!isEarlyBirdActive) {
-      return category.regular;
-    }
-
     const earlyBirdThreshold = typeof customEarlyBirdLimit === "number"
       ? customEarlyBirdLimit
       : (typeof this.siteSettings?.early_bird_limit === "number" ? this.siteSettings.early_bird_limit : EARLY_BIRD_LIMIT);
-
-    const activeRegistrations = this.tables.cyclothon_registrations.filter(
-      (item) => item.status !== "cancelled" && item.payment_status === "paid"
-    ).length;
-    return activeRegistrations < earlyBirdThreshold
-      ? category.early_bird
-      : category.regular;
+    return currentRegistrationPrice({
+      now: new Date(this.now()), eventDate, categoryName: rideCategory, category,
+      earlyBirdEnabled: isEarlyBirdActive, earlyBirdLimit: earlyBirdThreshold,
+      occupiedCount: counts.paid,
+    })?.amount_paise;
   }
 
   generateCheckinToken() {
@@ -445,13 +475,13 @@ class MockRepository {
   }
 
   async createCyclothonRegistration(payload, options = {}) {
-    // Remove any stale unpaid pending registration for this email so the user can retry
-    this.tables.cyclothon_registrations = this.tables.cyclothon_registrations.filter(
-      (item) =>
-        !(item.email.toLowerCase() === payload.email.toLowerCase() &&
-          item.status === "pending" &&
-          item.payment_status === "pending")
-    );
+    return this.withTransaction(async () => {
+    const settings = await this.getSiteSettings();
+    if (!settings.registration_open) throw new ValidationError("Registration is currently closed");
+    require("../services/validation").validateCategoryAge(payload, settings.race_categories);
+    options = { ...options, eventDate: settings.event_date, raceCategories: settings.race_categories,
+      earlyBirdLimit: settings.early_bird_limit, earlyBirdEnabled: settings.early_bird_enabled !== false,
+      eventCapacity: settings.event_capacity };
 
     const duplicate = this.tables.cyclothon_registrations.find(
       (item) => item.email.toLowerCase() === payload.email.toLowerCase()
@@ -460,12 +490,14 @@ class MockRepository {
       throw new ConflictError("This email is already registered for NV Cyclothon");
     }
 
+    if (options.emailVerificationRequired) await require("../services/registrationEmailVerification").consumeVerification(this, payload.email_verification_token, payload.email);
     const registrationFee = this.calculateRegistrationFee(
       payload.ride_category,
       options.eventDate,
       options.raceCategories,
       options.earlyBirdLimit,
-      options.earlyBirdEnabled
+      options.earlyBirdEnabled,
+      options.eventCapacity
     );
 
     if (payload.expected_fee_paise !== undefined && payload.expected_fee_paise !== null) {
@@ -482,6 +514,7 @@ class MockRepository {
       id: this.nextId("cyclothon_registrations"),
       full_name: payload.full_name,
       email: payload.email.toLowerCase(),
+      email_verified_at: options.emailVerificationRequired ? this.now().toISOString() : null,
       phone: payload.phone,
       age: payload.age,
       city: payload.city,
@@ -499,7 +532,7 @@ class MockRepository {
       privacy_accepted: true,
       waiver_accepted_at: this.now().toISOString(),
       privacy_accepted_at: this.now().toISOString(),
-      privacy_notice_version: "nvc-2026-1",
+      privacy_notice_version: "nvc-2026-2",
       registration_details_completed_at: null,
       guardian_name: payload.guardian_name || null,
       guardian_relationship: payload.guardian_relationship || null,
@@ -521,6 +554,7 @@ class MockRepository {
       payment_signature: null,
       payment_provider: "cashfree",
       payment_verified_at: isPaidRegistration ? null : this.now(),
+      bib_number: null,
       checkin_token: null,
       checked_in_at: null,
       checked_in_by: null,
@@ -545,7 +579,7 @@ class MockRepository {
     if (options.paymentEnabled) {
       const order = await options.createPaymentOrder({
         amountPaise: registration.registration_fee_paise,
-        receipt: `cyclothon-${registration.id}`,
+        receipt: `cyclothon-${crypto.randomUUID()}`,
         registration,
       });
       registration.payment_order_id = order.id;
@@ -563,6 +597,7 @@ class MockRepository {
       registration: this.clone(registration),
       checkout,
     };
+    });
   }
 
   async getRegistrationByOrderId(orderId) {
@@ -573,6 +608,7 @@ class MockRepository {
   }
 
   async verifyCyclothonPayment(registrationId, payload, expectedSignature) {
+    return this.withTransaction(async () => {
     const registration = this.tables.cyclothon_registrations.find(
       (item) => item.id === registrationId
     );
@@ -585,14 +621,6 @@ class MockRepository {
     const paymentId = payload.payment_id;
     const signature = payload.signature || payload.payment_signature;
 
-    if (registration.payment_status === "paid") {
-      const existingPaymentId = registration.payment_id;
-      if (existingPaymentId === paymentId) {
-        return this.clone(registration);
-      }
-      throw new ConflictError("This registration has already been paid");
-    }
-
     if (orderId !== existingOrderId) {
       throw new ValidationError("Payment order does not match this registration");
     }
@@ -600,6 +628,15 @@ class MockRepository {
     if (expectedSignature && signature !== expectedSignature) {
       throw new ValidationError("Payment signature verification failed");
     }
+
+    if (registration.payment_status === "paid") {
+      const existingPaymentId = registration.payment_id;
+      if (existingPaymentId === paymentId) {
+        return { ...this.clone(registration), payment_just_verified: false };
+      }
+      throw new ConflictError("This registration has already been paid");
+    }
+
 
     const duplicatePayment = this.tables.cyclothon_registrations.find(
       (item) =>
@@ -610,6 +647,8 @@ class MockRepository {
       throw new ConflictError("This payment has already been recorded");
     }
 
+    const settings = await this.getSiteSettings();
+    if (paymentNeedsReview(registration, settings, this.tables.cyclothon_registrations.filter(item => item.id !== registrationId), this.now())) registration.status = "cancelled";
     registration.payment_status = "paid";
     if (registration.status === "pending") {
       registration.status = "approved";
@@ -622,28 +661,77 @@ class MockRepository {
     registration.payment_provider = "cashfree";
     registration.payment_verified_at = this.now();
 
-    return this.clone(registration);
+    return { ...this.clone(registration), payment_just_verified: true };
+    });
   }
 
   async markCyclothonPaymentFromWebhook({ orderId, paymentId, bankReference, paymentTime, paymentMethod }) {
-    const registration = this.tables.cyclothon_registrations.find(
-      (item) => item.payment_order_id === orderId
-    );
-    if (!registration) {
-      throw new NotFoundError("Payment registration not found");
-    }
-    if (registration.payment_status === "paid") {
-      return this.clone(registration);
-    }
-    registration.payment_status = "paid";
-    registration.status = registration.status === "pending" ? "approved" : registration.status;
-    registration.payment_id = paymentId;
-    registration.payment_bank_reference = bankReference || null;
-    registration.payment_method = paymentMethod || null;
-    registration.cashfree_payment_time = paymentTime || null;
-    registration.payment_provider = "cashfree";
-    registration.payment_verified_at = this.now();
-    return this.clone(registration);
+    const registration = await this.getRegistrationByOrderId(orderId);
+    if (!registration) throw new NotFoundError("Payment registration not found");
+    return this.verifyCyclothonPayment(registration.id, { order_id: orderId, payment_id: paymentId,
+      signature: "cashfree-signed-webhook", bank_reference: bankReference,
+      payment_time: paymentTime, payment_method: paymentMethod }, "cashfree-signed-webhook");
+  }
+
+  async createAdminBrowserSession(tokenHash, expiresAt, username = "admin") {
+    this.tables.admin_browser_sessions[tokenHash] = { expires_at: expiresAt.toISOString(), username };
+  }
+
+  async getAdminBrowserSession(tokenHash) {
+    const session = this.tables.admin_browser_sessions[tokenHash];
+    if (!session || Date.parse(session.expires_at) <= Date.now()) return null;
+    const user = await this.getAdminUser(session.username || 'admin');
+    return user ? {...session, user_id:user.id, username:user.username, role:user.role || 'owner', active:user.active} : null;
+  }
+
+  async deleteAdminBrowserSession(tokenHash) {
+    delete this.tables.admin_browser_sessions[tokenHash];
+  }
+
+  async assignBibNumbers(ids) {
+    const rows = this.tables.cyclothon_registrations.filter((r) => ids.includes(r.id));
+    const plan = planBibAssignments(rows, ids, this.tables.bib_number_counters, this.tables.cyclothon_registrations);
+    for (const item of plan.updates) rows.find((r) => r.id === item.id).bib_number = item.bib_number;
+    this.tables.bib_number_counters = plan.counters;
+    const { updates, counters, ...result } = plan;
+    return result;
+  }
+
+  async getAiAnalytics() {
+    const rows = this.tables.cyclothon_registrations;
+    const paid = rows.filter((row) => row.payment_status === 'paid');
+    const routes = {};
+    for (const row of rows) routes[row.ride_category] = (routes[row.ride_category] || 0) + 1;
+    return {
+      total_registrations: rows.length,
+      approved_registrations: rows.filter((row) => row.status === 'approved').length,
+      checked_in_registrations: rows.filter((row) => row.status === 'checked_in' || row.checked_in_at).length,
+      paid_registrations: paid.length,
+      total_revenue_paise: paid.reduce((sum, row) => sum + Number(row.registration_fee_paise || 0), 0),
+      registrations_by_route: routes,
+    };
+  }
+
+  async getAiParticipantPage(filters = {}) {
+    let items = this.tables.cyclothon_registrations.filter((row) => {
+      if (filters.id && row.id !== filters.id) return false;
+      if (filters.bib && row.bib_number !== filters.bib) return false;
+      if (filters.route && row.ride_category !== filters.route) return false;
+      if (filters.status && row.status !== filters.status) return false;
+      if (filters.payment === 'paid' && row.payment_status !== 'paid') return false;
+      if (filters.payment === 'unpaid' && row.payment_status === 'paid') return false;
+      const checked = row.status === 'checked_in' || Boolean(row.checked_in_at);
+      if (typeof filters.checkedIn === 'boolean' && checked !== filters.checkedIn) return false;
+      const searchValues = ['full_name', 'email', 'city'].includes(filters.searchField) ? [row[filters.searchField]] : [row.full_name, row.email, row.city];
+      if (filters.search && !searchValues.some((v) => String(v || '').toLowerCase().includes(filters.search.toLowerCase()))) return false;
+      return true;
+    });
+    items.sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || b.id - a.id);
+    const total = items.length;
+    const limit = Math.min(50, Math.max(1, Number(filters.limit) || 20));
+    const offset = Math.min(200000, Math.max(0, Number(filters.offset) || 0));
+    items = this.clone(items.slice(offset, offset + limit));
+    return { items, total, limit, offset, truncated: offset + items.length < total, filters };
   }
 
   async listRegistrations(filters = {}) {
@@ -664,6 +752,7 @@ class MockRepository {
         if (Number.isInteger(idCandidate) && item.id === idCandidate) return true;
         const phoneDigits = String(item.phone || "").replace(/\D+/g, "");
         return (
+          String(item.bib_number || "").toLowerCase().includes(q) ||
           String(item.full_name || "").toLowerCase().includes(q) ||
           String(item.email || "").toLowerCase().includes(q) ||
           String(item.city || "").toLowerCase().includes(q) ||
@@ -727,23 +816,20 @@ class MockRepository {
     if (!token) return null;
     const registration = this.tables.cyclothon_registrations.find((item) => item.id === token.registration_id);
     if (!registration) return null;
-    const { id, full_name, age, address_line1, address_line2, state, postal_code, emergency_contact, guardian_name, guardian_relationship, guardian_email, guardian_phone } = registration;
-    return this.clone({ id, full_name, age, address_line1, address_line2, state, postal_code, emergency_contact, guardian_name, guardian_relationship, guardian_email, guardian_phone });
+    return this.clone(require("../services/registrationReview").registrationReview(registration));
   }
 
   async submitRegistrationFollowup(tokenHash, payload) {
-    const registration = this.tables.cyclothon_registrations.find((item) => {
-      const token = this.tables.registration_followup_tokens.find((entry) => entry.registration_id === item.id && entry.token_hash === tokenHash && !entry.completed_at && new Date(entry.expires_at) > this.now());
-      return Boolean(token);
+    return this.withTransaction(async () => {
+      const token=this.tables.registration_followup_tokens.find(item=>item.token_hash===tokenHash&&!item.completed_at&&new Date(item.expires_at)>this.now());
+      if(!token) return null;
+      const registration=this.tables.cyclothon_registrations.find(item=>item.id===token.registration_id);
+      if(!registration) return null;
+      const patch=require("../services/registrationReview").reviewPatch(registration,payload);
+      Object.assign(registration,patch,{registration_details_completed_at:this.now().toISOString()});
+      token.completed_at=this.now().toISOString();
+      return {id:registration.id};
     });
-    if (!registration) return null;
-    Object.assign(registration, payload, {
-      guardian_consent_accepted: Number(registration.age) < 18 ? Boolean(registration.guardian_consent_accepted) : false,
-      registration_details_completed_at: this.now().toISOString(),
-    });
-    const token = this.tables.registration_followup_tokens.find((entry) => entry.registration_id === registration.id);
-    token.completed_at = this.now().toISOString();
-    return { id: registration.id };
   }
 
   async recordEmailDelivery({ registrationId, emailType, recipient, subject, sent, status = sent ? "sent" : "failed", errorMessage = null }) {
@@ -796,6 +882,7 @@ class MockRepository {
     if (!registration) {
       return null;
     }
+    assertRegistrationTransition(registration,status);
     registration.status = status;
     return this.clone(registration);
   }
@@ -814,6 +901,7 @@ class MockRepository {
 
   async bulkUpdateRegistrationStatus(registrationIds, status) {
     const ids = [...new Set(registrationIds)].sort((a, b) => a - b);
+    this.tables.cyclothon_registrations.filter(row => ids.includes(row.id)).forEach(row => assertRegistrationTransition(row,status));
     let updated = 0;
     const found = new Set();
     for (const registration of this.tables.cyclothon_registrations) {
@@ -855,7 +943,9 @@ class MockRepository {
     if (!trimmed) {
       return [];
     }
-    const idCandidate = Number.parseInt(trimmed, 10);
+    const exactBib = this.tables.cyclothon_registrations.find((r) => r.bib_number && r.bib_number.toLowerCase() === trimmed);
+    if (exactBib) return [this.clone(exactBib)];
+    const idCandidate = Number.parseInt(trimmed.replace(/^#/, ''), 10);
     const digits = trimmed.replace(/\D+/g, "");
 
     const results = this.tables.cyclothon_registrations
@@ -875,6 +965,7 @@ class MockRepository {
       .slice(0, limit)
       .map((item) => ({
         id: item.id,
+        bib_number: item.bib_number,
         full_name: item.full_name,
         email: item.email,
         phone: item.phone,
@@ -1062,21 +1153,18 @@ class MockRepository {
     this.tables.page_visits.push({ ...payload, created_at: this.now() });
   }
 
-  async getVisitorAnalytics() {
-    const visits = this.tables.page_visits;
-    const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
-    const half_day = [{ label: "00:00–11:59", count: 0 }, { label: "12:00–23:59", count: 0 }];
-    const days = {};
-    const timezones = {};
-    for (const visit of visits) {
+  async getVisitorAnalytics(query = {}) {
+    const range = parseVisitorRange(query);
+    const grouped = new Map();
+    for (const visit of this.tables.page_visits) {
       const date = new Date(visit.created_at);
-      hourly[date.getUTCHours()].count += 1;
-      half_day[date.getUTCHours() < 12 ? 0 : 1].count += 1;
-      const day = date.toISOString().slice(0, 10);
-      days[day] = (days[day] || 0) + 1;
-      if (visit.timezone) timezones[visit.timezone] = (timezones[visit.timezone] || 0) + 1;
+      if (date < new Date(range.start) || date >= new Date(range.end)) continue;
+      const day = date.toISOString().slice(0,10), hour = date.getUTCHours();
+      const key = JSON.stringify([day,hour,visit.timezone || null]);
+      const bucket = grouped.get(key) || { day, hour, timezone: visit.timezone || null, count: 0 };
+      bucket.count += 1; grouped.set(key,bucket);
     }
-    return { total_visits: visits.length, hourly, half_day, daily: Object.entries(days).sort().slice(-14).map(([day, count]) => ({ day, count })), timezones: Object.entries(timezones).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([timezone, count]) => ({ timezone, count })) };
+    return buildVisitorAnalytics([...grouped.values()],range);
   }
 
   listByCreatedAt(table) {
@@ -1379,8 +1467,58 @@ class MockRepository {
     return this.clone(data);
   }
 
-  async updateSiteSettings(patch) {
+  getRegistrationOperations() {
+    const settings = this.siteSettings;
+    const counts = activeSeatCounts(this.tables.cyclothon_registrations, new Date(this.now()));
+    const normalized = { ...settings, event_capacity: effectiveEventCapacity(settings), race_categories: mergeRaceCategories(settings.race_categories) };
+    return this.clone({
+      settings: {
+        event_capacity: normalized.event_capacity,
+        early_bird_limit: settings.early_bird_limit,
+        early_bird_enabled: settings.early_bird_enabled !== false,
+        event_date: settings.event_date,
+        race_categories: normalized.race_categories,
+      },
+      availability: buildRegistrationAvailability(normalized, counts, new Date(this.now())),
+    });
+  }
+
+  updateRegistrationOperations(patch) {
+    const current = this.siteSettings;
+    const categories = { ...(current.race_categories || RACE_CATEGORIES) };
+    for (const [name, fields] of Object.entries(patch.race_categories || {})) {
+      if (!categories[name]) throw new ValidationError(`Unknown race category: ${name}`);
+      categories[name] = { ...categories[name], ...fields };
+    }
+    const next = mergeSiteSettings(current, { ...patch, race_categories: categories });
+    next.event_capacity = patch.event_capacity ?? effectiveEventCapacity(current);
+    const counts = activeSeatCounts(this.tables.cyclothon_registrations, new Date(this.now()));
+    if (next.event_capacity < counts.occupied) {
+      throw new ConflictError(`Event capacity cannot be lower than the ${counts.occupied} occupied places`);
+    }
+    for (const [name, category] of Object.entries(next.race_categories)) {
+      const occupied = counts.byCategory[name]?.occupied || 0;
+      if (category.capacity < occupied) throw new ConflictError(`${name} capacity cannot be lower than its ${occupied} occupied places`);
+      if (category.capacity > next.event_capacity) throw new ValidationError(`${name} capacity cannot exceed the event capacity`);
+    }
+    this.siteSettings = next;
+    return this.clone({
+      settings: {
+        event_capacity: next.event_capacity,
+        early_bird_limit: next.early_bird_limit,
+        early_bird_enabled: next.early_bird_enabled !== false,
+        event_date: next.event_date,
+        race_categories: next.race_categories,
+      },
+      availability: buildRegistrationAvailability(next, counts, new Date(this.now())),
+    });
+  }
+
+  async updateSiteSettings(patch, expectedUpdatedAt = null) {
+    if (expectedUpdatedAt && this.siteSettings.updated_at !== expectedUpdatedAt) throw new ConflictError("Website settings changed. Reload the latest version before publishing.");
+    const previousRevision = Date.parse(this.siteSettings.updated_at) || 0;
     this.siteSettings = mergeSiteSettings(this.siteSettings, patch || {});
+    this.siteSettings.updated_at = new Date(Math.max(this.now().getTime(),previousRevision+1)).toISOString();
     return this.clone(this.siteSettings);
   }
 
@@ -1641,11 +1779,13 @@ class MockRepository {
   async listPartnerApplications(options = {}) {
     let status = null;
     let search = null;
+    let limit = null;
     if (typeof options === 'string') {
       status = options;
     } else if (options && typeof options === 'object') {
       status = options.status || null;
       search = options.search || null;
+      limit = Number.isInteger(Number(options.limit)) && Number(options.limit) > 0 ? Math.min(Number(options.limit), 100) : null;
     }
 
     let list = this.tables.partner_applications.slice();
@@ -1663,6 +1803,7 @@ class MockRepository {
       );
     }
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    if (limit) list = list.slice(0, limit);
     return list.map((item) => {
       const cloned = this.clone(item);
       const tier = this.tables.sponsorship_tiers.find((t) => t.id === cloned.sponsorship_tier_id);
@@ -1806,11 +1947,13 @@ class MockRepository {
   async listVendorApplications(options = {}) {
     let status = null;
     let search = null;
+    let limit = null;
     if (typeof options === 'string') {
       status = options;
     } else if (options && typeof options === 'object') {
       status = options.status || null;
       search = options.search || null;
+      limit = Number.isInteger(Number(options.limit)) && Number(options.limit) > 0 ? Math.min(Number(options.limit), 100) : null;
     }
 
     let list = this.tables.vendor_applications.slice();
@@ -1829,6 +1972,7 @@ class MockRepository {
       );
     }
     list.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    if (limit) list = list.slice(0, limit);
     return list.map(this.clone);
   }
 
@@ -1888,6 +2032,7 @@ class MockRepository {
       (item) =>
         item.status === "pending" &&
         item.payment_status === "pending" &&
+        !item.payment_order_id &&
         new Date(item.created_at) < cutoff
     );
     this.tables.cyclothon_registrations = this.tables.cyclothon_registrations.filter(
@@ -1915,7 +2060,7 @@ class MockRepository {
     const mediaKeys = [];
     const deletable = (item) => {
       if (entity === "registration") {
-        return item.payment_status !== "paid" && !["approved", "checked_in"].includes(item.status);
+        return item.payment_status !== "paid" && !item.payment_order_id && !["approved", "checked_in"].includes(item.status);
       }
       if (entity === "partner" || entity === "vendor") {
         return !["PAID", "PAYMENT_VERIFIED", "SUCCESS"].includes(String(item.payment_status).toUpperCase()) &&
@@ -1961,13 +2106,13 @@ class MockRepository {
       this.tables.site_settings = defaultSiteSettings();
     }
     const currentBudget = this.tables.site_settings.event_budget || DEFAULT_EVENT_BUDGET;
-    if (expectedUpdatedAt && currentBudget.updated_at && expectedUpdatedAt !== currentBudget.updated_at) {
+    if ((expectedUpdatedAt || null) !== (currentBudget.updated_at || null)) {
       throw new ConflictError("This budget was updated by another administrator. Reload before saving.");
     }
     const updatedBudget = {
       ...currentBudget,
       ...payload,
-      updated_at: this.now().toISOString(),
+      updated_at: new Date(Math.max(this.now().getTime(),(Date.parse(currentBudget.updated_at)||0)+1)).toISOString(),
     };
     this.tables.site_settings.event_budget = updatedBudget;
     return this.getFinanceSummary();

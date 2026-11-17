@@ -1,3 +1,4 @@
+const {permissionsFor} = require("./adminPermissions");
 const crypto = require("crypto");
 const { UnauthorizedError } = require("../errors");
 
@@ -29,8 +30,9 @@ function issueScopedToken({ scope, expiresInSeconds, secret, claims = {} }) {
 }
 
 function verifyScopedToken(token, { expectedScope, secret, errorMessage }) {
-  const [encoded, providedSignature] = String(token || "").split(".");
-  if (!encoded || !providedSignature) {
+  const parts = String(token || "").split(".");
+  const [encoded, providedSignature] = parts;
+  if (parts.length !== 2 || !/^[A-Za-z0-9_-]+$/.test(encoded || '') || !/^[A-Za-z0-9_-]{43}$/.test(providedSignature || '')) {
     throw new UnauthorizedError(errorMessage);
   }
 
@@ -61,12 +63,12 @@ function verifyScopedToken(token, { expectedScope, secret, errorMessage }) {
   return payload;
 }
 
-function issueAdminToken(config) {
+function issueAdminToken(config, claims = {}) {
   return issueScopedToken({
     scope: "admin",
     expiresInSeconds: config.adminSessionTtlSeconds,
     secret: config.adminTokenSecret,
-    claims: { subject: "admin" },
+    claims: { subject: "admin", ...claims },
   });
 }
 
@@ -116,22 +118,33 @@ function verifyVolunteerToken(token, config) {
   });
 }
 
-function requireAdmin(config) {
-  return (req, _res, next) => {
+function requireAdmin(config, repository) {
+  return async (req, _res, next) => {
     try {
       const authorization = req.header("authorization") || "";
       const [scheme, bearerToken] = authorization.split(" ");
       const token =
         (scheme || "").toLowerCase() === "bearer" && bearerToken
           ? bearerToken
-          : req.query?.token
-          ? String(req.query.token).trim()
           : null;
 
       if (!token) {
         throw new UnauthorizedError("Admin authentication is required");
       }
       req.adminSession = verifyAdminToken(token, config);
+      const session = req.adminSession;
+      let account;
+      if (session.sid) {
+        account = await repository.getAdminBrowserSession(session.sid);
+        if (!account?.active || account.username !== session.subject) throw new UnauthorizedError("Admin session has ended. Please sign in again.");
+      } else {
+        // Preserve test/development service fixtures only; production requires revocable sessions.
+        if (config.environment === 'production') throw new UnauthorizedError("Sign in again to start a browser session.");
+        account = await repository.getAdminUser(session.subject || config.adminUsername);
+        if (!account?.active) throw new UnauthorizedError("Admin account is inactive.");
+      }
+      req.adminSession = {...session,subject:account.username,user_id:account.id || account.user_id,
+        role:account.role || 'owner',permissions:permissionsFor(account.role || 'owner')};
       next();
     } catch (error) {
       next(error);

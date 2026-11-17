@@ -1,4 +1,5 @@
 const express = require("express");
+const { adminEvents } = require("../services/adminEvents");
 const bcrypt = require("bcryptjs");
 const { ValidationError, UnauthorizedError } = require("../errors");
 const {
@@ -47,6 +48,7 @@ function parseCheckinToken(scanValue, qrPrefix) {
 function toParticipantSummary(record) {
   return {
     id: record.id,
+    bib_number: record.bib_number || null,
     full_name: record.full_name,
     email: record.email,
     phone: record.phone,
@@ -75,7 +77,7 @@ function createCheckinRouter({ config, repository, rateLimiter }) {
     }
 
     const key = req.ip || req.connection?.remoteAddress || "unknown";
-    rateLimiter.check({
+    await rateLimiter.checkAsync({
       scope: "volunteer-checkin",
       key,
       maximum: 20,
@@ -134,7 +136,7 @@ function createCheckinRouter({ config, repository, rateLimiter }) {
 
   router.get("/participants/search", async (req, res) => {
     const query = String(req.query.q || "").trim();
-    rateLimiter.check({
+    await rateLimiter.checkAsync({
       scope: "volunteer-search",
       key: `${req.volunteerSession?.volunteer_name || "volunteer"}:${req.ip || "unknown"}`,
       maximum: 90,
@@ -170,6 +172,9 @@ function createCheckinRouter({ config, repository, rateLimiter }) {
       sourceDevice: payload.source_device || null,
     });
 
+    if (!result.already_checked_in) {
+      adminEvents.publish({ type: 'registrations', action: 'checked_in', id: result.registration.id });
+    }
     res.json({
       already_checked_in: result.already_checked_in,
       participant: toParticipantSummary(result.registration),
@@ -185,6 +190,9 @@ function createCheckinRouter({ config, repository, rateLimiter }) {
       sourceDevice: payload.source_device || null,
     });
 
+    if (!result.already_checked_in) {
+      adminEvents.publish({ type: 'registrations', action: 'checked_in', id: result.registration.id });
+    }
     res.json({
       already_checked_in: result.already_checked_in,
       participant: toParticipantSummary(result.registration),

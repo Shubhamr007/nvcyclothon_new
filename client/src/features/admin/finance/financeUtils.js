@@ -2,21 +2,15 @@
  * Financial calculation models and baseline budget defaults for NV Cyclothon.
  */
 
-export const DEFAULT_SPONSORSHIPS = [
-  { id: "sp-1", name: "Title Sponsor (e.g. Hero / Decathlon)", amount: 300000, category: "title", confirmed: true },
-  { id: "sp-2", name: "Powered-By Partner", amount: 150000, category: "powered_by", confirmed: true },
-  { id: "sp-3", name: "Hydration & Energy Partner (Red Bull / Fast&Up)", amount: 75000, category: "associate", confirmed: false },
-  { id: "sp-4", name: "Banking & Payment Partner", amount: 50000, category: "banking", confirmed: true },
-];
+export const DEFAULT_BUDGET_PLAN = {
+  expected_riders: null,
+  average_ticket: null,
+  setup_complete: false,
+};
 
-export const DEFAULT_VENDORS = [
-  { id: "vn-1", name: "Sports Nutrition & Cycling Gear Expo (5 Stalls)", amount: 35000, confirmed: true },
-  { id: "vn-2", name: "Food & Beverage Pavilion (4 Stalls)", amount: 20000, confirmed: true },
-];
-
-export const DEFAULT_DELEGATIONS_REVENUE = [
-  { id: "del-1", name: "Corporate Bulk Delegation (3 Companies)", amount: 65000, confirmed: true },
-];
+export const DEFAULT_SPONSORSHIPS = [];
+export const DEFAULT_VENDORS = [];
+export const DEFAULT_DELEGATIONS_REVENUE = [];
 
 export const DEFAULT_EXPENSE_CATEGORIES = [
   {
@@ -25,9 +19,9 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
     icon: "Award",
     color: "amber",
     items: [
-      { id: "pz-1", label: "60 Km Road Challenge Podium (1st, 2nd, 3rd Cash)", amount: 60000 },
-      { id: "pz-2", label: "30 Km MTB Challenge Podium (1st, 2nd, 3rd Cash)", amount: 30000 },
-      { id: "pz-3", label: "Youngest, Veteran & Special Category Trophies", amount: 10000 },
+      { id: "pz-60-1", label: "60 Km Road Challenge — 1st Place", amount: 21000 },
+      { id: "pz-60-2", label: "60 Km Road Challenge — 2nd Place", amount: 10000 },
+      { id: "pz-60-3", label: "60 Km Road Challenge — 3rd Place", amount: 6000 },
     ],
   },
   {
@@ -35,57 +29,35 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
     title: "Route Clearances & Traffic Police (Grabbing Routes)",
     icon: "ShieldAlert",
     color: "blue",
-    items: [
-      { id: "rt-1", label: "Traffic Police Coordination, Permissions & Marshals", amount: 25000 },
-      { id: "rt-2", label: "Road Barricades, Cones & High-Visibility Directional Signage", amount: 20000 },
-      { id: "rt-3", label: "Pilot Lead Vehicle + Trailing Broom Wagon / Rescue Van", amount: 20000 },
-    ],
+    items: [],
   },
   {
     id: "media",
     title: "Media, Marketing & Production",
     icon: "Camera",
     color: "purple",
-    items: [
-      { id: "md-1", label: "Professional Sports Photography & 4K Drone Pilot", amount: 35000 },
-      { id: "md-2", label: "Start/Finish Line Truss Arch, Stage Backdrop & Podium", amount: 25000 },
-      { id: "md-3", label: "Audio Stage Sound System, DJ & Professional Emcee", amount: 15000 },
-      { id: "md-4", label: "Regional Media Press Releases, Posters & City Hoardings", amount: 12000 },
-    ],
+    items: [],
   },
   {
     id: "volunteers",
     title: "Volunteer Operations & Welfare",
     icon: "Users",
     color: "emerald",
-    items: [
-      { id: "vl-1", label: "60 Volunteer Official T-Shirts & Reflective Vests", amount: 18000 },
-      { id: "vl-2", label: "Morning Breakfast Packs, Energy Bars, Lunch Boxes & Water", amount: 20000 },
-      { id: "vl-3", label: "Volunteer Certificates, Lanyards & Travel Stipend", amount: 10000 },
-    ],
+    items: [],
   },
   {
     id: "logistics",
     title: "Race Logistics & Participant Kits",
     icon: "Package",
     color: "rose",
-    items: [
-      { id: "lg-1", label: "Custom Sublimated Event Jerseys & Timing-Chip Bibs", amount: 110000, unitCost: 280, isVariable: true, variablePerRider: 280 },
-      { id: "lg-2", label: "Heavy Cast-Metal Finisher Medals with Custom Lanyards", amount: 45000, unitCost: 120, isVariable: true, variablePerRider: 120 },
-      { id: "lg-3", label: "4 Route Hydration Stations (Water, Electrolytes, Fruit, Ice)", amount: 25000, unitCost: 60, isVariable: true, variablePerRider: 60 },
-      { id: "lg-4", label: "Emergency Medical Support: On-duty Doctor + 2 Ambulances", amount: 20000, isVariable: false },
-    ],
+    items: [],
   },
   {
     id: "operations",
     title: "Venue Operations & Contingency Reserve",
     icon: "Settings",
     color: "slate",
-    items: [
-      { id: "op-1", label: "Portable Bio-Toilets & Post-Event Clean-up Crew", amount: 20000 },
-      { id: "op-2", label: "Two-Way Walkie-Talkies for Route Safety Marshals", amount: 8000 },
-      { id: "op-3", label: "Contingency Emergency Reserve (Unforeseen Costs)", amount: 20000 },
-    ],
+    items: [],
   },
 ];
 
@@ -95,6 +67,7 @@ export function computeFinancialSummary({
   vendors = DEFAULT_VENDORS,
   delegations = DEFAULT_DELEGATIONS_REVENUE,
   expenseCategories = DEFAULT_EXPENSE_CATEGORIES,
+  budgetPlan = DEFAULT_BUDGET_PLAN,
   basePaidCount,
   baseRegRevenue,
 }) {
@@ -104,13 +77,8 @@ export function computeFinancialSummary({
 
   if (typeof baseRegRevenue !== "number") {
     riders.forEach((r) => {
-      let feePaise = Number(r.registration_fee_paise);
-      if (Number.isNaN(feePaise) || feePaise <= 0) {
-        if (r.ride_category?.includes("60")) feePaise = 109900;
-        else if (r.ride_category?.includes("30")) feePaise = 99900;
-        else if (r.ride_category?.includes("10")) feePaise = 49900;
-        else feePaise = 29900;
-      }
+      const rawFee = r.registration_fee_paise;
+      const feePaise = rawFee != null && rawFee !== '' && Number.isSafeInteger(Number(rawFee)) && Number(rawFee) >= 0 ? Number(rawFee) : 0;
       if (r.payment_status === "paid") {
         paidCount += 1;
         regRevenue += feePaise / 100;
@@ -143,11 +111,12 @@ export function computeFinancialSummary({
   // 3. Profitability & Unit Economics
   const netProfit = grossRevenue - grossExpenses;
   const profitMargin = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 100) : 0;
-  const avgTicket = paidCount > 0 ? Math.round(regRevenue / paidCount) : 850;
+  const avgTicket = paidCount > 0
+    ? Math.round(regRevenue / paidCount)
+    : Math.round(Number(budgetPlan.average_ticket) || 0);
   const costPerRider = paidCount > 0 ? Math.round(grossExpenses / paidCount) : 0;
 
   // Fixed vs Variable estimation for Break-Even:
-  // Variable cost per rider ≈ ₹460 (Jersey ₹280 + Medal ₹120 + Hydration ₹60)
   let totalVariableBudget = 0;
   let unitVarSum = 0;
   expenseCategories.forEach((cat) => {
@@ -160,13 +129,20 @@ export function computeFinancialSummary({
     });
   });
 
-  const variableCostPerRider = unitVarSum > 0 ? unitVarSum : 460;
+  const variableCostPerRider = unitVarSum;
+  // Break-even riders = uncovered fixed costs ÷ (average paid fee − variable cost).
   const fixedExpenses = Math.max(0, grossExpenses - totalVariableBudget);
   const confirmedCommercialRevenue = sponsorRevenue + vendorRevenue + delegationRevenue;
   const pipelineCommercialRevenue = Math.max(0, plannedCommercialRevenue - confirmedCommercialRevenue);
   const netFixedToCover = Math.max(0, fixedExpenses - confirmedCommercialRevenue);
-  const contributionMarginPerRider = Math.max(100, avgTicket - variableCostPerRider);
-  const breakEvenRiders = netFixedToCover === 0 ? 0 : Math.ceil(netFixedToCover / contributionMarginPerRider);
+  const contributionMarginPerRider = avgTicket - variableCostPerRider;
+  const breakEvenRiders = netFixedToCover === 0
+    ? 0
+    : contributionMarginPerRider > 0
+      ? Math.ceil(netFixedToCover / contributionMarginPerRider)
+      : null;
+  const projectedRegistrationRevenue =
+    Math.max(0, Number(budgetPlan.expected_riders) || 0) * Math.max(0, Number(budgetPlan.average_ticket) || 0);
 
   return {
     regRevenue: Math.round(regRevenue),
@@ -185,6 +161,10 @@ export function computeFinancialSummary({
     avgTicket,
     costPerRider,
     variableCostPerRider,
+    budget_plan: budgetPlan,
+    projectedRegistrationRevenue,
+    projectedTotalRevenue: projectedRegistrationRevenue + plannedCommercialRevenue,
+    projectedNet: projectedRegistrationRevenue + plannedCommercialRevenue - grossExpenses,
     fixedExpenses,
     breakEvenRiders,
     expense_categories: expenseCategories,

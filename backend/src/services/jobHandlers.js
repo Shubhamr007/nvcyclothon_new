@@ -1,5 +1,5 @@
 const { generateParticipationCertificate, generateRiderPassPdf, riderId } = require("./eventDocuments");
-const { getOrCreatePdf } = require("./documentStorage");
+const { getOrCreatePdf, documentFingerprint } = require("./documentStorage");
 const { sendRegistrationFollowupLink, needsRegistrationFollowup } = require("./registrationFollowup");
 
 const DOCUMENT_VERSION = "v2";
@@ -17,11 +17,14 @@ function mapConcurrency(items, limit, fn) {
 }
 
 async function getCachedRiderPass(config, repository, registration, checkinPayload, settings = null) {
+  const assigned = await repository.assignBibNumbers([registration.id]);
+  registration.bib_number = assigned.items.find((item) => item.id === registration.id)?.bib_number;
+  if (!registration.bib_number) throw new Error('Only paid, active participants are eligible for bibs');
   const siteSettings = settings || (await repository.getSiteSettings());
   return getOrCreatePdf({
     rootDirectory: config.uploadDir,
     directory: "generated-documents",
-    filename: `rider-pass-${DOCUMENT_VERSION}-${registration.id}.pdf`,
+    filename: `rider-pass-${DOCUMENT_VERSION}-${registration.id}-${await documentFingerprint(registration,siteSettings,config.riderPassTemplatePath,{checkinPayload})}.pdf`,
     generate: () =>
       generateRiderPassPdf({
         templatePath: config.riderPassTemplatePath,
@@ -38,7 +41,7 @@ async function getCachedCertificate(config, repository, registration, settings =
   return getOrCreatePdf({
     rootDirectory: config.uploadDir,
     directory: "generated-documents",
-    filename: `certificate-${DOCUMENT_VERSION}-${registration.id}.pdf`,
+    filename: `certificate-${DOCUMENT_VERSION}-${registration.id}-${await documentFingerprint(registration,siteSettings,config.certificateTemplatePath)}.pdf`,
     generate: () =>
       generateParticipationCertificate({
         templatePath: config.certificateTemplatePath,
@@ -116,6 +119,7 @@ function registerStandardJobHandlers(queue, { config, repository, emailService }
       repository.getRegistrationsByIds(ids),
     ]);
     const eligible = registrations.filter((item) => item.payment_status === "paid" && item.status !== "cancelled");
+    await repository.assignBibNumbers(eligible.map((item) => item.id));
     const sentIds = [];
     const failedIds = [];
     let completedCount = 0;

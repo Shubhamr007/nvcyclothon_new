@@ -124,8 +124,10 @@ function loadConfig(env = process.env) {
     uploadDir: path.resolve(__dirname, "..", env.UPLOAD_DIR || "uploads"),
     allowedOrigins: parseCsv(
       env.ALLOWED_ORIGINS,
-      "https://nvcyclothon.com,https://www.nvcyclothon.com,https://admin.nvcyclothon.com,https://nvcyclothon.in,https://www.nvcyclothon.in,http://localhost:5173,http://localhost:3000"
+      "https://nvcyclothon.com,https://www.nvcyclothon.com,https://admin.nvcyclothon.com,https://nvcyclothon.in,https://www.nvcyclothon.in,https://admin.nvcyclothon.in,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:3000"
     ),
+    trustedProxies: parseCsv(env.TRUSTED_PROXY_CIDRS, "loopback"),
+    seedDefaultsOnStartup: parseBool(env.SEED_DEFAULTS_ON_STARTUP, environment !== "production"),
     allowedHosts: parseCsv(env.ALLOWED_HOSTS, "localhost,127.0.0.1"),
     adminAuthEnabled: parseBool(env.ADMIN_AUTH_ENABLED, true),
     adminUsername: String(env.ADMIN_USERNAME || "admin").trim(),
@@ -139,7 +141,7 @@ function loadConfig(env = process.env) {
     adminRefreshTokenSecret:
       env.ADMIN_REFRESH_TOKEN_SECRET ||
       (env.ADMIN_TOKEN_SECRET ? `${env.ADMIN_TOKEN_SECRET}-refresh` : (environment === "production" ? "" : `${env.ADMIN_API_KEY || "development-admin-token-secret"}-refresh`)),
-    adminRefreshSessionTtlSeconds: parseIntWithDefault(env.ADMIN_REFRESH_SESSION_TTL_SECONDS, 7 * 24 * 60 * 60),
+    adminRefreshSessionTtlSeconds: parseIntWithDefault(env.ADMIN_REFRESH_SESSION_TTL_SECONDS, 8 * 60 * 60),
     volunteerCheckinEnabled: parseBool(env.VOLUNTEER_CHECKIN_ENABLED, true),
     registrationOpen:
       env.REGISTRATION_OPEN !== undefined
@@ -171,6 +173,8 @@ function loadConfig(env = process.env) {
     maxFilesPerUpload: parseIntWithDefault(env.MAX_FILES_PER_UPLOAD, 10),
     maxUploadSizeBytes: parseIntWithDefault(env.MAX_UPLOAD_SIZE_BYTES, 25 * 1024 * 1024),
     allowedUploadExtensions: parseCsv(env.ALLOWED_UPLOAD_EXTENSIONS, "csv,xlsx,pdf"),
+    // Only test fixtures may omit ownership verification. Production cannot disable it.
+    registrationEmailVerificationRequired: environment !== "test" || parseBool(env.REGISTRATION_EMAIL_VERIFICATION_REQUIRED, false),
     emailEnabled: parseBool(env.EMAIL_ENABLED, false),
     smtpHost: env.SMTP_HOST || "",
     smtpPort: parseIntWithDefault(env.SMTP_PORT, 587),
@@ -206,6 +210,8 @@ function loadConfig(env = process.env) {
     ollamaEnabled: parseBool(env.OLLAMA_ENABLED, true),
     ollamaUrl: String(env.OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/$/, ""),
     ollamaModel: String(env.OLLAMA_MODEL || "llama3.2:latest").trim(),
+    ollamaEmbedModel: String(env.OLLAMA_EMBED_MODEL || "nomic-embed-text:latest").trim(),
+    ollamaKeepAlive: String(env.OLLAMA_KEEP_ALIVE || "10m"),
   };
 
   fs.mkdirSync(config.uploadDir, { recursive: true });

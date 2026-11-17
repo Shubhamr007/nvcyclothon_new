@@ -63,7 +63,7 @@ export const ParticipantDirectoryRow = React.memo(function ParticipantDirectoryR
         <td className="p-3.5">
           <div className="flex items-center gap-1.5">
             <span className="font-mono font-bold text-slate-700 text-xs">
-              #{rider.id}
+              #{rider.id}{rider.bib_number && <span className="ml-2 font-bold text-blue-800">Bib {rider.bib_number}</span>}
             </span>
             <button
               type="button"

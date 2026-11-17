@@ -1,3 +1,6 @@
+const {hasPermission} = require("../services/adminPermissions");
+const adminAccounts = require("../services/adminAccounts");
+const { escapeCsvCell } = require("../services/spreadsheet");
 const fs = require("fs");
 const path = require("path");
 const bcrypt = require("bcryptjs");
@@ -7,6 +10,8 @@ const { parse: parseCsv } = require("csv-parse/sync");
 const ExcelJS = require("exceljs");
 const pdfParse = require("pdf-parse");
 const { generateParticipationCertificate, generateRiderPassPdf, generateVolunteerCertificatePdf, riderId } = require("../services/eventDocuments");
+const { parseBibIds } = require("../services/bibNumbers");
+const { generateBibPdf } = require("../services/bibPdf");
 const { generateFinanceAuditWorkbook } = require("../services/financeExcelExport");
 const {
   ValidationError,
@@ -33,6 +38,7 @@ const {
   volunteerAccountCreateSchema,
   volunteerAccountUpdateSchema,
   financeBudgetSchema,
+  registrationOperationsSchema,
   normalizeOfferInput,
   normalizeGuardianConsentInput,
   normalizeChiefGuestInput,
@@ -50,6 +56,7 @@ const { getOrCreatePdf } = require("../services/documentStorage");
 const { storeProfileImage } = require("../services/profileMedia");
 const { createPartnerVendorMediaService } = require("../services/partnerVendorMedia");
 const { sendRegistrationFollowupLink, needsRegistrationFollowup } = require("../services/registrationFollowup");
+const { adminEvents } = require("../services/adminEvents");
 
 const EMAIL_REGEX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
@@ -59,6 +66,36 @@ function parsePositiveInt(value, fieldName) {
     throw new ValidationError(`Invalid ${fieldName}`);
   }
   return parsed;
+}
+
+function validateCompletedFinanceSetup(budget) {
+  const plan = budget.budget_plan || {};
+  if (!Number.isInteger(plan.expected_riders) || plan.expected_riders <= 0) {
+    throw new ValidationError("Enter an expected paid rider count above zero before completing finance setup");
+  }
+  if (!Number.isFinite(plan.average_ticket) || plan.average_ticket <= 0) {
+    throw new ValidationError("Enter a planned average ticket fee above zero before completing finance setup");
+  }
+  const items = (budget.expense_categories || []).flatMap((category) => category.items || []);
+  if (items.length === 0) {
+    throw new ValidationError("Add at least one expense budget line before completing finance setup");
+  }
+  if (!items.some((item) => item.isVariable)) {
+    throw new ValidationError("Add at least one per-rider expense before completing finance setup");
+  }
+  let variableCostPerRider = 0;
+  for (const item of items) {
+    if (item.isVariable) {
+      const unitCost = Number(item.unitCost ?? item.variablePerRider);
+      if (!Number.isFinite(unitCost) || unitCost < 0) {
+        throw new ValidationError(`Enter a valid per-rider cost for ${item.label}`);
+      }
+      variableCostPerRider += unitCost;
+    }
+  }
+  if (plan.average_ticket <= variableCostPerRider) {
+    throw new ValidationError("The planned average ticket fee must exceed the total variable cost per rider");
+  }
 }
 
 const DOCUMENT_VERSION = "2026-approved-v2";
@@ -80,11 +117,14 @@ async function mapWithConcurrency(items, limit, worker) {
 }
 
 async function getCachedRiderPass(config, repository, registration, checkinPayload, settings = null) {
+  const assigned = await repository.assignBibNumbers([registration.id]);
+  registration.bib_number = assigned.items.find((item) => item.id === registration.id)?.bib_number;
+  if (!registration.bib_number) throw new ConflictError('Only paid, active participants are eligible for bibs');
   const siteSettings = settings || (await repository.getSiteSettings());
   return getOrCreatePdf({
     rootDirectory: config.uploadDir,
     directory: "generated-documents",
-    filename: `rider-pass-${DOCUMENT_VERSION}-${registration.id}.pdf`,
+    filename: `rider-pass-${DOCUMENT_VERSION}-${registration.id}-${registration.bib_number}.pdf`,
     generate: () => generateRiderPassPdf({
       templatePath: config.riderPassTemplatePath,
       registration,
@@ -328,8 +368,39 @@ function createCrudHandlers({
   };
 }
 
-function createAdminRouter({ config, repository, emailService, jobQueue }) {
+function createAdminRouter({ config, repository, emailService, jobQueue, logger = console, rateLimiter }) {
   const router = express.Router();
+  router.get('/me', (req,res) => res.json({user:{id:req.adminSession.user_id,username:req.adminSession.subject,role:req.adminSession.role,permissions:req.adminSession.permissions}}));
+  router.use('/accounts',async(req,_res,next)=>{if(!['GET','HEAD'].includes(req.method))await rateLimiter.checkAsync({scope:'admin-accounts',key:req.adminSession.subject,maximum:30,seconds:60,message:'Too many account changes. Wait a minute and retry.'});next();});
+  router.post('/me/password',async(req,res)=>{
+    await rateLimiter.checkAsync({scope:'admin-own-password',key:req.adminSession.subject,maximum:5,seconds:60,message:'Too many password change attempts. Wait a minute and retry.'});
+    await adminAccounts.changeOwnPassword(repository,req.adminSession.subject,req.body);
+    res.json({changed:true});
+    adminEvents.publish({type:'accounts',action:'sessions_revoked',id:req.adminSession.subject});
+  });
+  router.get('/accounts', async (_req,res)=>res.json({items:await adminAccounts.listAccounts(repository),roles:['owner','finance','operations','content','viewer']}));
+  router.post('/accounts', async (req,res)=>res.status(201).json(await adminAccounts.createAccount(repository,req.body)));
+  router.patch('/accounts/:username', async (req,res)=>{const result=await adminAccounts.updateAccount(repository,req.params.username,req.body,req.adminSession.subject);adminEvents.publish({type:'accounts',action:'access_changed',id:req.params.username});res.json(result);});
+  router.post('/accounts/:username/revoke-sessions', async (req,res)=>{const result=await adminAccounts.revokeSessions(repository,req.params.username);adminEvents.publish({type:'accounts',action:'sessions_revoked',id:req.params.username});res.json(result);});
+  router.get('/audit-log', async (req,res)=>res.json(await adminAccounts.listAudit(repository,req.query)));
+  router.use(async(req,_res,next)=>{
+    if(['GET','HEAD'].includes(req.method) && /\/(export|export-excel|template)(?:\/|$)/.test(req.path))await adminAccounts.recordExportRequest(repository,req);
+    next();
+  });
+
+  router.post("/client-errors", async (req,res) => {
+    await rateLimiter?.checkAsync({ scope:"client-diagnostics", key:"admin-clients", maximum:60, seconds:60, message:"Too many diagnostic reports. Please try again later." });
+    const { safeId, writeDiagnostic } = require("../services/diagnosticLog");
+    const body = req.body || {};
+    if (!safeId(body.incident_id) || !safeId(body.module) || !safeId(body.code)) throw new ValidationError("Invalid diagnostic report.");
+    const frames = Array.isArray(body.stack_frames) ? body.stack_frames.slice(0,8).filter((frame)=>/^[a-zA-Z0-9_.-]{1,120}$/.test(frame?.file || '') && Number.isInteger(frame.line) && frame.line >= 0 && frame.line < 100000000 && Number.isInteger(frame.column) && frame.column >= 0 && frame.column < 100000000).map(({file,line,column})=>({file,line,column})) : [];
+    writeDiagnostic(logger,"error","client.error",{
+      request_id:req.id, incident_id:body.incident_id, module:body.module, code:body.code,
+      related_request_id:safeId(body.request_id) || undefined,
+      error_name:safeId(body.error_name) || 'Error', release:safeId(body.release) || 'unversioned', stack_frames:frames,
+    });
+    res.status(202).json({accepted:true,request_id:req.id});
+  });
 
   router.post("/bulk-delete", async (req, res) => {
     const entity = String(req.body?.entity || "");
@@ -397,8 +468,8 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     const pvAnalytics = await repository.getPartnerVendorAnalytics();
     res.json({ ...analytics, ...pvAnalytics });
   });
-  router.get("/visitor-analytics", async (_req, res) => {
-    res.json(await repository.getVisitorAnalytics());
+  router.get("/visitor-analytics", async (req, res) => {
+    res.json(await repository.getVisitorAnalytics({ from: req.query.from, to: req.query.to }));
   });
 
   router.get("/finance/summary", async (_req, res) => {
@@ -406,9 +477,21 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     res.json(summary);
   });
 
+  router.get("/finance/registration-operations", async (_req, res) => {
+    res.json(await repository.getRegistrationOperations());
+  });
+
+  router.put("/finance/registration-operations", async (req, res) => {
+    const payload = parseSchema(registrationOperationsSchema, req.body || {});
+    res.json(await repository.updateRegistrationOperations(payload));
+  });
+
   router.put("/finance/budget", async (req, res) => {
     const payload = parseSchema(financeBudgetSchema, req.body || {});
     const { expected_updated_at: expectedUpdatedAt, ...budget } = payload;
+    if (budget.budget_plan?.setup_complete === true) {
+      validateCompletedFinanceSetup(budget);
+    }
     const updated = await repository.updateEventBudget(budget, expectedUpdatedAt || null);
     res.json(updated);
   });
@@ -422,7 +505,7 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     );
     res.setHeader(
       "Content-Disposition",
-      'attachment; filename="NV_Cyclothon_2026_CA_Audit_Report.xlsx"'
+      'attachment; filename="NV_Cyclothon_2026_Finance_Summary.xlsx"'
     );
     await workbook.xlsx.write(res);
     res.end();
@@ -434,15 +517,21 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     res.status(201).json({ image_url: await storeProfileImage(config, req.file) });
   });
 
-  router.get("/settings", async (_req, res) => {
+  function settingsForAccount(settings,session) {
+    if (hasPermission(session,'finance.read')) return settings;
+    const {event_budget, ...publicConfiguration} = settings;
+    return publicConfiguration;
+  }
+  router.get("/settings", async (req, res) => {
     const settings = await repository.getSiteSettings();
-    res.json(settings);
+    res.json(settingsForAccount(settings,req.adminSession));
   });
 
   router.patch("/settings", async (req, res) => {
     const patch = parseSchema(siteSettingsPatchSchema, req.body || {});
-    const settings = await repository.updateSiteSettings(patch);
-    res.json(settings);
+    const { expected_updated_at: expectedUpdatedAt, ...changes } = patch;
+    const settings = await repository.updateSiteSettings(changes, expectedUpdatedAt);
+    res.json(settingsForAccount(settings,req.adminSession));
   });
 
   router.get("/volunteers", async (_req, res) => {
@@ -1151,6 +1240,29 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     res.send(certificatePdf);
   });
 
+  router.post("/registrations/bibs/generate", async (req, res) => {
+    const ids = parseBibIds(req.body);
+    const result = await repository.assignBibNumbers(ids);
+    res.json(result);
+  });
+
+  router.post("/registrations/bibs/pdf", async (req, res) => {
+    const ids = parseBibIds(req.body);
+    if (ids.length > 250) throw new ValidationError('Download up to 250 bibs per PDF');
+    const registrations = await repository.getRegistrationsByIds(ids);
+    if (registrations.length !== ids.length) throw new NotFoundError('One or more participants were not found');
+    if (registrations.some((r) => !r.bib_number || r.payment_status !== 'paid' || r.status === 'cancelled')) {
+      throw new ConflictError('Every participant must have an assigned bib and a paid, active registration');
+    }
+    for (const registration of registrations) {
+      registration.checkin_token = await repository.getOrCreateCheckinToken(registration.id);
+    }
+    const settings = await repository.getSiteSettings();
+    const pdf = await generateBibPdf(registrations, { eventDate: settings.event_date, qrPrefix: config.checkinQrPrefix });
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="nv-cyclothon-bibs.pdf"', 'Cache-Control': 'no-store' });
+    res.send(pdf);
+  });
+
   router.post("/registrations/rider-passes/generate", async (req, res) => {
     if (!Array.isArray(req.body)) {
       throw new ValidationError("registration_ids must be an array");
@@ -1167,6 +1279,7 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     ]);
     const eligible = registrations.filter((item) => item.payment_status === "paid" && item.status !== "cancelled");
     const eligibleIds = eligible.map((item) => item.id);
+    await repository.assignBibNumbers(eligibleIds);
     const queuedIds = eligibleIds;
     const skipped = registrations.length - eligible.length;
     const skippedIds = registrations.filter((item) => !queuedIds.includes(item.id)).map((item) => item.id);
@@ -1418,13 +1531,17 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
       }
     }
     const item = await repository.createPartnerApplication({ ...payload, status: 'SUBMITTED' });
+    adminEvents.publish({ type: "partners", action: "created", id: item.id });
+    adminEvents.publish({ type: "analytics", action: "updated" });
     res.status(201).json(item);
   });
 
   router.get('/partner-applications', async (req, res) => {
     const status = req.query.status || null;
     const search = req.query.search || null;
-    const items = await repository.listPartnerApplications({ status, search });
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : null;
+    const items = await repository.listPartnerApplications({ status, search, limit });
     res.json(items);
   });
 
@@ -1434,7 +1551,7 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
       'Ref Number', 'Company Name', 'Contact Name', 'Email', 'Phone',
       'Package', 'Partnership Type', 'Status', 'Payment Status', 'Created At'
     ];
-    const escapeCsv = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
+    const escapeCsv = escapeCsvCell;
     const rows = items.map(item => [
       escapeCsv(item.application_number || `NV-26-P-${item.id}`),
       escapeCsv(item.company_name),
@@ -1467,9 +1584,11 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     if (!existing) throw new NotFoundError('Partner application not found');
     const updated = await repository.updatePartnerApplicationStatus(id, {
       status: payload.status,
-      reviewer: 'admin',
+      reviewer: req.adminSession.subject,
       notes: payload.notes,
     });
+    adminEvents.publish({ type: "partners", action: "updated", id });
+    adminEvents.publish({ type: "analytics", action: "updated" });
     // Send email notification on approval or rejection
     try {
       const normalizedStatus = String(payload.status).toLowerCase();
@@ -1491,12 +1610,14 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
   });
 
   router.patch('/partner-applications/:id/deliverables/:deliverableId', async (req, res) => {
+    const partnerId = parsePositiveInt(req.params.id, 'application id');
     const deliverableId = parsePositiveInt(req.params.deliverableId, 'deliverable id');
+    if (!['PENDING','COMPLETED'].includes(req.body?.status) || (req.body.notes != null && (typeof req.body.notes !== 'string' || req.body.notes.length > 2000))) throw new ValidationError('Choose Pending or Completed and keep notes under 2,000 characters.');
     const updated = await repository.updatePartnerDeliverable(deliverableId, {
-      status: req.body.status || 'COMPLETED',
-      notes: req.body.notes,
+      status:req.body.status, notes:req.body.notes, partnerId,
     });
-    if (!updated) throw new NotFoundError('Deliverable not found');
+    if (!updated) throw new NotFoundError('Deliverable not found for this partner');
+    adminEvents.publish({type:'partners',action:'deliverable_updated',id:partnerId});
     res.json(updated);
   });
 
@@ -1521,13 +1642,17 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
   router.post('/vendor-applications', async (req, res) => {
     const payload = normalizeVendorApplicationInput(parseSchema(vendorApplicationSchema, req.body));
     const item = await repository.createVendorApplication({ ...payload, status: 'SUBMITTED', stall_fee_paise: 0 });
+    adminEvents.publish({ type: "vendors", action: "created", id: item.id });
+    adminEvents.publish({ type: "analytics", action: "updated" });
     res.status(201).json(item);
   });
 
   router.get('/vendor-applications', async (req, res) => {
     const status = req.query.status || null;
     const search = req.query.search || null;
-    const items = await repository.listVendorApplications({ status, search });
+    const requestedLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : null;
+    const items = await repository.listVendorApplications({ status, search, limit });
     res.json(items);
   });
 
@@ -1537,7 +1662,7 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
       'Ref Number', 'Business Name', 'Representative', 'Email', 'Phone',
       'Category', 'Status', 'Electricity', 'Water', 'Staff Count', 'Created At'
     ];
-    const escapeCsv = (str) => `"${String(str || '').replace(/"/g, '""')}"`;
+    const escapeCsv = escapeCsvCell;
     const rows = items.map(item => [
       escapeCsv(item.application_number || `NV-26-V-${item.id}`),
       escapeCsv(item.business_name),
@@ -1571,9 +1696,11 @@ function createAdminRouter({ config, repository, emailService, jobQueue }) {
     if (!existing) throw new NotFoundError('Vendor application not found');
     const updated = await repository.updateVendorApplicationStatus(id, {
       status: payload.status,
-      reviewer: 'admin',
+      reviewer: req.adminSession.subject,
       notes: payload.notes,
     });
+    adminEvents.publish({ type: "vendors", action: "updated", id });
+    adminEvents.publish({ type: "analytics", action: "updated" });
     try {
       const normalizedStatus = String(payload.status).toLowerCase();
       if (normalizedStatus === 'approved') {

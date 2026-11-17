@@ -8,7 +8,7 @@ const { globalVectorDb } = require("./vectorStore");
 async function retrieveAugmentedContext(
   query,
   config,
-  { topK = 3, threshold = 0.22, repository } = {}
+  { topK = 3, threshold = 0.22, repository, signal } = {}
 ) {
   if (!query || typeof query !== "string" || !query.trim()) {
     return { contextText: "", citations: [] };
@@ -18,10 +18,11 @@ async function retrieveAugmentedContext(
     topK,
     threshold,
     repository,
+    signal,
   });
 
   if (results.length === 0) {
-    return { contextText: "", citations: [] };
+    return { contextText: "", citations: [], status: globalVectorDb.getStatus().approvedChunks ? 'no_match' : 'no_approved_sources' };
   }
 
   const formattedSections = results.map((chunk, idx) => {
@@ -29,9 +30,9 @@ async function retrieveAugmentedContext(
   });
 
   const contextText = [
-    `=== VERIFIED EVENT KNOWLEDGE BASE EXCERPTS ===`,
+    `=== APPROVED EVENT KNOWLEDGE BASE EXCERPTS ===`,
     formattedSections.join("\n\n"),
-    `=== END VERIFIED EVENT KNOWLEDGE BASE ===`,
+    `=== END APPROVED EVENT KNOWLEDGE BASE ===`,
   ].join("\n\n");
 
   const citations = results.map((c) => ({
@@ -39,9 +40,12 @@ async function retrieveAugmentedContext(
     title: c.title,
     category: c.category,
     score: c.score,
+    source: c.governance?.source,
+    approvedAt: c.governance?.approvedAt,
+    retrievalMethod: c.retrievalMethod,
   }));
 
-  return { contextText, citations };
+  return { contextText, citations, status: 'available' };
 }
 
 async function searchKnowledgeBase(query, config, options) {

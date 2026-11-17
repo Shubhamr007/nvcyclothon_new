@@ -1,0 +1,30 @@
+:is(.participant-home,.participant-registration) .event-momentum {
+  border: 1px solid #2f5277; border-radius: 1.25rem; background: #102a48; color: #fff; padding: 2rem;
+  box-shadow: 0 14px 40px #001d4814;
+}
+.participant-home > .event-momentum { width: min(100% - 3rem,1200px); margin: 2rem auto 0; }
+:is(.participant-home,.participant-registration) .momentum-heading > p { display: flex; gap: .6rem; align-items: center; font-size: .7rem; text-transform: uppercase; letter-spacing: .13em; color: #afdbff; font-weight: 800; }
+:is(.participant-home,.participant-registration) .momentum-heading h2 { color: #fff; font-size: clamp(1.6rem, 3vw, 2.5rem); margin-top: .8rem; line-height: 1.2; }
+:is(.participant-home,.participant-registration) .momentum-heading em { color: #d9ff78; font-family: var(--event-font-display); font-weight: 800; font-style: normal; }
+:is(.participant-home,.participant-registration) .momentum-countdown { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .7rem; max-width: 500px; margin-block: 1.5rem; }
+:is(.participant-home,.participant-registration) .momentum-countdown > div { border: 1px solid #426385; border-radius: .7rem; background: #173757; padding: .8rem .5rem; text-align: center; }
+:is(.participant-home,.participant-registration) .momentum-countdown strong { display: block; color: #fff; font-family: var(--event-font-metric); font-size: clamp(1.4rem,4vw,2.5rem); font-variant-numeric: tabular-nums; line-height: 1.2; letter-spacing: -.05em; }
+:is(.participant-home,.participant-registration) .momentum-countdown span { display: block; color: #c6d7e8; font-size: .65rem; text-transform: uppercase; letter-spacing: .12em; margin-top: .4rem; }
+:is(.participant-home,.participant-registration) .momentum-status { display: flex; align-items: flex-start; gap: .7rem; margin-top: 1.5rem; }
+:is(.participant-home,.participant-registration) .momentum-status > svg { color: #d9ff78; flex-shrink: 0; margin-top: 2px; }
+:is(.participant-home,.participant-registration) .momentum-status strong { font-size: .95rem; color: #fff; }
+:is(.participant-home,.participant-registration) .momentum-status p { color: #c6d7e8; font-size: .8rem; line-height: 1.8; margin-top: .4rem; }
+:is(.participant-home,.participant-registration) .momentum-capacity { height: 6px; border-radius: 100px; overflow: hidden; background: #426385; margin-top: 1.2rem; }
+:is(.participant-home,.participant-registration) .momentum-capacity > span { display: block; height: 100%; background: #d9ff78; }
+:is(.participant-home,.participant-registration) .momentum-note { color: #c6d7e8; font-size: .65rem; line-height: 1.7; margin-top: .6rem; }
+:is(.participant-home,.participant-registration) .momentum-link { display: inline-flex; align-items: center; gap: 1rem; padding-block: .6rem; margin-top: 1.2rem; color: #d9ff78; font-size: .85rem; font-weight: 800; }
+:is(.participant-home,.participant-registration) .is-compact.event-momentum { padding: 1.3rem; box-shadow: none; }
+:is(.participant-home,.participant-registration) .is-compact .momentum-heading h2 { font-size: 1.6rem; }
+:is(.participant-home,.participant-registration) .is-compact .momentum-countdown strong { font-size: 1.7rem; }
+@media (min-width: 900px) {
+  .participant-home > .event-momentum { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3rem; }
+  .participant-home > .event-momentum .momentum-countdown { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .participant-home > .event-momentum .momentum-status { grid-column: 1; }
+  .participant-home > .event-momentum :is(.momentum-capacity,.momentum-note,.momentum-link) { grid-column: 1 / -1; }
+}
+@media (max-width: 480px) { :is(.participant-home,.participant-registration) .event-momentum { padding: 1.3rem; } }

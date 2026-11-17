@@ -6,13 +6,13 @@ import { Copy, Check } from "lucide-react";
  */
 export function isSafeUrl(url) {
   if (!url || typeof url !== "string") return false;
-  const clean = url.trim().toLowerCase();
-  return (
-    clean.startsWith("https://") ||
-    clean.startsWith("http://") ||
-    clean.startsWith("mailto:") ||
-    clean.startsWith("/")
-  );
+  const clean = url.trim();
+  if (/[\u0000-\u0020\u007f\\]/.test(clean)) return false;
+  if (clean.startsWith('/')) return !clean.startsWith('//');
+  try {
+    const parsed = new URL(clean);
+    return ['https:', 'http:', 'mailto:'].includes(parsed.protocol) && !parsed.username && !parsed.password;
+  } catch { return false; }
 }
 
 /**

@@ -1,11 +1,14 @@
-const crypto = require("crypto");
+const { writeDiagnostic, errorDiagnostic, requestContext, requestDiagnostics } = require("../services/diagnosticLog");
 const cors = require("cors");
 const helmet = require("helmet");
 const express = require("express");
 const { ApiError, toApiError } = require("../errors");
 
-function setupAppSecurity(app, config) {
+function setupAppSecurity(app, config, logger = console) {
+  app.use(requestDiagnostics(logger));
   app.disable("x-powered-by");
+  // Trust only explicit proxy networks, never arbitrary client-supplied forwarding headers.
+  app.set("trust proxy", config.trustedProxies || ["loopback"]);
 
   app.use((req, _res, next) => {
     const hostHeader = String(req.headers.host || "");
@@ -31,13 +34,11 @@ function setupAppSecurity(app, config) {
       origin(origin, callback) {
         if (!origin) return callback(null, true);
         const isAllowed =
-          config.allowedOrigins.includes(origin) ||
-          /^https?:\/\/([a-z0-9-]+\.)*nvcyclothon\.(com|in)(:\d+)?$/i.test(origin) ||
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+          config.allowedOrigins.includes(origin);
         if (isAllowed) return callback(null, true);
         callback(new ApiError(403, "Origin is not allowed"));
       },
-      credentials: false,
+      credentials: true,
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowedHeaders: [
         "Authorization", "Content-Type", "X-Request-ID", "Accept", "Origin",
@@ -65,8 +66,6 @@ function setupAppSecurity(app, config) {
       return next(new ApiError(413, "Request body is too large"));
     }
 
-    const requestId = req.header("x-request-id") || crypto.randomUUID();
-    res.setHeader("X-Request-ID", requestId);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -96,22 +95,27 @@ function setupErrorHandler(app, logger = console) {
     next(new ApiError(404, "Not found"));
   });
 
-  app.use((error, _req, res, _next) => {
+  app.use((error, req, res, next) => {
+    if (res.headersSent) {
+      req.errorLogged = true;
+      writeDiagnostic(logger, "error", "http.stream_failed", { ...requestContext(req,res), ...errorDiagnostic(error) });
+      return res.destroy();
+    }
     if (error instanceof SyntaxError && error.type === "entity.parse.failed") {
-      res.status(400).json({ detail: "Invalid JSON body", code: "INVALID_JSON" });
+      res.status(400);
+      req.errorLogged = true;
+      writeDiagnostic(logger, "warn", "http.request_failed", { ...requestContext(req,res), code: "INVALID_JSON" });
+      res.json({ detail: "The request could not be read. Refresh and try again.", code: "INVALID_JSON", request_id: req.id });
       return;
     }
 
-    const mapped = toApiError(error);
+    const mapped = error?.type === "entity.too.large" ? new ApiError(413, "This request is too large. Reduce its size and try again.", "PAYLOAD_TOO_LARGE") : toApiError(error);
     if (mapped.headers) {
       for (const [key, value] of Object.entries(mapped.headers)) {
         res.setHeader(key, value);
       }
     }
 
-    if (mapped.statusCode >= 500) {
-      logger.error(error);
-    }
 
     const defaultCodes = {
       400: "VALIDATION_FAILED",
@@ -127,9 +131,15 @@ function setupErrorHandler(app, logger = console) {
     };
     const code = mapped.code || defaultCodes[mapped.statusCode] || "UNKNOWN_ERROR";
 
-    res.status(mapped.statusCode).json({
-      detail: mapped.message,
-      code,
+    res.status(mapped.statusCode);
+    req.errorLogged = true;
+    writeDiagnostic(logger, mapped.statusCode >= 500 ? "error" : "warn", "http.request_failed", {
+      ...requestContext(req,res), code,
+      ...(mapped.statusCode >= 500 ? errorDiagnostic(error) : {}),
+    });
+    res.json({
+      detail: mapped.statusCode >= 500 ? "This service is temporarily unavailable. Please try again shortly." : mapped.message,
+      code, request_id: req.id,
     });
   });
 }

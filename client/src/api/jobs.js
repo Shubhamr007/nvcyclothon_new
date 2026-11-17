@@ -1,10 +1,11 @@
 import { adminRequest } from "./http";
 
-export async function fetchAdminJobs(accessToken, { limit = 20, status, type } = {}) {
+export async function fetchAdminJobs(accessToken, { limit = 20, status, type, summary = true } = {}) {
   const params = new URLSearchParams();
   if (limit) params.set("limit", String(limit));
   if (status) params.set("status", String(status));
   if (type) params.set("type", String(type));
+  if (summary) params.set("summary", "true");
 
   const query = params.toString() ? `?${params.toString()}` : "";
   return adminRequest(`/jobs${query}`, accessToken);

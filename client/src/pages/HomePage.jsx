@@ -1,3 +1,5 @@
+import "../features/cyclothon/eventPublic.css";
+import { EventMomentum } from "../features/cyclothon/components/EventMomentum";
 import { BicycleHero } from "../features/cyclothon/components/BicycleHero";
 import { RideCards } from "../features/cyclothon/components/RideCards";
 import { RiderBenefits } from "../features/cyclothon/components/RiderBenefits";
@@ -17,133 +19,76 @@ import { SocialLinks } from "../components/SocialLinks";
 import { useSiteSettings } from "../state/SiteSettingsContext";
 import { resolveApiAssetUrl } from "../api/http";
 
+import { useTheme } from "../state/ThemeContext";
+
+import "../features/cyclothon/eventTypography.css";
+import "../features/cyclothon/eventResponsive.css";
+
 export function HomePage() {
+  const { theme } = useTheme();
   const { settings } = useSiteSettings();
   const sections = settings.sections || {};
   return (
-    <>
+    <div className="participant-home" data-event-theme={theme}>
       <BicycleHero />
+      <EventMomentum />
       {settings.feature_section?.enabled && <ManagedFeatureSection feature={settings.feature_section} />}
-      {sections.experience !== false && <ExperienceHighlights />}
-      {sections.editions !== false && <Editions />}
-      {sections.about !== false && (
-      <section id="about" className="accessible-light-surface bg-[#f4f1e9] px-4 py-20 sm:px-6 sm:py-28 lg:px-8 text-[#071313] overflow-hidden">
-        <div className="mx-auto max-w-[1400px]">
-          <div className="grid gap-10 md:grid-cols-[.6fr_1.4fr]">
-            <Reveal>
-              <p className="text-xs font-black tracking-[.2em] text-[#ff5f3d] uppercase">What we believe</p>
-              <p className="mt-5 max-w-xs text-2xl font-black leading-[.95] tracking-[-.05em] uppercase">This is Rewa’s movement on two wheels.</p>
-            </Reveal>
-            <Reveal delay={0.1}>
-            <h2 className="max-w-2xl text-5xl font-black leading-[.88] tracking-[-.08em] uppercase md:text-7xl">
-              More than
-              <br />
-              a race.
-              <br />
-              <span className="text-[#ff5f3d]">A reason to ride.</span>
-            </h2>
-            <p className="mt-8 max-w-2xl text-lg leading-8 text-[#071313]/75">
-              NV Cyclothon brings Vindhya together to ride for healthier lives, greener streets and a more confident cycling culture. We believe a bicycle can build fitness, freedom and connection—one pedal stroke at a time.
-            </p>
-            </Reveal>
-          </div>
-          <div className="mt-16 grid gap-4 md:grid-cols-3">
-            <Reveal delay={0}>
-              <article className="rounded-2xl bg-[#071313] p-7 text-white shadow-[7px_7px_0_#ff5f3d]">
-                <p className="text-[10px] font-black tracking-[.2em] text-[#d9ff38] uppercase">Our ambition</p>
-                <h3 className="mt-5 text-3xl font-black leading-none tracking-[-.06em] uppercase">A cycling culture that moves Vindhya forward.</h3>
-              </article>
-            </Reveal>
-            <Reveal delay={0.1}>
-              <article className="rounded-2xl border-2 border-[#071313] bg-[#d9ff38] p-7 shadow-[7px_7px_0_#071313]">
-                <p className="text-[10px] font-black tracking-[.2em] text-[#071313]/65 uppercase">Our promise</p>
-                <h3 className="mt-5 text-3xl font-black leading-none tracking-[-.06em] uppercase">Every rider belongs—from first pedal to finish line.</h3>
-              </article>
-            </Reveal>
-            <Reveal delay={0.2}>
-              <article className="rounded-2xl border-2 border-[#071313] bg-white p-7 shadow-[7px_7px_0_#ff5f3d]">
-                <p className="text-[10px] font-black tracking-[.2em] text-[#ff5f3d] uppercase">Our energy</p>
-                <h3 className="mt-5 text-3xl font-black leading-none tracking-[-.06em] uppercase">Pedal with passion. Finish with pride.</h3>
-              </article>
-            </Reveal>
-          </div>
-          <Reveal>
-            <div className="mt-14 flex flex-col justify-between gap-6 border-t-2 border-[#071313] pt-7 md:flex-row md:items-end">
-              <p className="max-w-2xl text-sm leading-6 text-[#071313]/70">We ride to champion road safety, promote greenery, build fitness and health, and help more women feel powerful, visible and free on the road.</p>
-              <a href="#routes" className="inline-flex shrink-0 rounded-full bg-[#ff5f3d] px-6 py-4 text-xs font-black tracking-wider text-[#071313] transition hover:-translate-y-1 focus:outline-none focus:ring-4 focus:ring-[#071313]">Find your ride →</a>
-            </div>
-          </Reveal>
-        </div>
-      </section>
-      )}
-      {sections.members !== false && <OrganizingMembers />}
-      {sections.routes !== false && (
-        <>
-          <RideCards />
-          <RiderBenefits />
-          <RouteNavigator />
-        </>
-      )}
-      {sections.updates !== false && <EventUpdates />}
+      {sections.routes !== false && <RideCards />}
+      <RiderBenefits />
       {sections.gallery !== false && <Gallery />}
+      {sections.experience !== false && <ExperienceHighlights />}
+      {sections.routes !== false && <RouteNavigator />}
+      {sections.updates !== false && <EventUpdates />}
+      {sections.about !== false && <section id="about" className="event-canvas px-5 py-16 event-ink sm:px-8"><div className="mx-auto max-w-6xl"><h2 className="text-3xl font-bold tracking-tight">A ride rooted in Rewa</h2><p className="mt-5 max-w-2xl text-lg leading-8">NV Cyclothon brings riders together in Vindhya, with categories for different distances and age groups. Choose your challenge and make a morning of it with your cycling community.</p></div></section>}
       {sections.why_sport !== false && <WhySport />}
       {sections.faq !== false && <Faq />}
+      {settings.registration_open !== false && <section className="event-highlight px-5 py-12 event-ink sm:px-8"><div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6"><div><h2 className="text-3xl font-bold tracking-tight">Found your ride?</h2><p className="mt-3 leading-7">Choose a category and review your entry before payment.</p></div><a href="/register" className="inline-flex min-h-12 items-center rounded-full event-contrast px-6 py-3 font-bold text-white">Start registration →</a></div></section>}
       {sections.contact !== false && (
-      <section id="contact" className="bg-[#071313] px-4 py-20 sm:px-6 sm:py-28 lg:px-8 text-white overflow-hidden">
+      <section id="contact" className="event-contrast px-4 py-20 sm:px-6 sm:py-28 lg:px-8 text-white overflow-hidden">
         <div className="mx-auto max-w-[1400px]">
           <Reveal>
-            <p className="text-xs font-black tracking-[.2em] text-[#d9ff38] uppercase">Point of contact</p>
+            <p className="text-xs font-black tracking-[.2em] event-accent uppercase">Point of contact</p>
             <h2 className="mt-4 text-4xl font-black leading-none tracking-[-.06em] uppercase md:text-5xl">
-              Find us <span className="text-[#ff5f3d]">here.</span>
+              Find us <span className="event-coral">here.</span>
             </h2>
           </Reveal>
           <div className="mt-10 grid gap-10 md:grid-cols-2">
             <Reveal delay={0.1}>
               <div className="space-y-4">
                 <p className="text-lg leading-8 text-white/75">
-                  NV Cyclothon Office<br />
+                  Event team<br />
                   Rewa, Madhya Pradesh, India
                 </p>
                 <p className="text-sm text-white/60">
-                  For queries, partnerships, and volunteering — reach out to us at the address above or through our social channels.
+                  Questions about your entry? Email nvcyclothon@gmail.com or call +91 88395 03099.
                 </p>
                 <div className="pt-4 border-t border-white/10">
-                  <p className="text-xs font-black uppercase tracking-[.18em] text-[#d9ff38] mb-3">
+                  <p className="text-xs font-black uppercase tracking-[.18em] event-accent mb-3">
                     Follow & Connect
                   </p>
                   <SocialLinks variant="buttons" />
                 </div>
               </div>
             </Reveal>
-            <Reveal delay={0.2}>
-              <div className="overflow-hidden rounded-2xl shadow-lg">
-                <iframe
-                  title="NV Cyclothon Office Location"
-                  src="https://www.openstreetmap.org/export/embed.html?bbox=81.28%2C24.52%2C81.33%2C24.56&layer=mapnik&marker=24.5373%2C81.3042"
-                  width="100%"
-                  height="300"
-                  style={{ border: 0 }}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            </Reveal>
+            <div className="self-start rounded-2xl border border-white/20 p-6"><h3 className="text-xl font-bold">Need help choosing a category?</h3><p className="mt-3 leading-7 text-white/75">The event team can help with eligibility, registration and participation questions.</p><a href="mailto:nvcyclothon@gmail.com" className="mt-5 inline-block rounded py-2 font-semibold event-accent underline underline-offset-4">Email the organizers →</a></div>
           </div>
         </div>
       </section>
       )}
+      {sections.editions !== false && <Editions />}
+      {sections.members !== false && <OrganizingMembers />}
       {sections.sponsors !== false && <PeopleAndSponsors />}
       {sections.community !== false && <CommunityWall />}
-    </>
+    </div>
   );
 }
 
 function ManagedFeatureSection({ feature }) {
   return (
-    <section className="bg-[#ff5f3d] px-4 py-16 sm:px-6 sm:py-20 lg:px-8 text-white overflow-hidden">
+    <section className="event-feature px-4 py-16 sm:px-6 sm:py-20 lg:px-8 text-white overflow-hidden">
       <div className="mx-auto grid max-w-[1400px] gap-8 md:grid-cols-[1fr_.9fr] md:items-center">
         <Reveal>
-          {feature.eyebrow && <p className="text-xs font-black tracking-[.22em] text-[#071313] uppercase">{feature.eyebrow}</p>}
+          {feature.eyebrow && <p className="text-xs font-black tracking-[.22em] event-ink uppercase">{feature.eyebrow}</p>}
           {feature.title && <h2 className="mt-4 text-4xl font-black leading-none tracking-[-.05em] uppercase md:text-6xl">{feature.title}</h2>}
           {feature.body && <p className="mt-6 max-w-2xl text-base leading-7 text-white/85">{feature.body}</p>}
         </Reveal>

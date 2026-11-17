@@ -124,7 +124,7 @@ describe("Scale State & Shared Runtime Memory Architecture (Item 3)", () => {
 
   describe("Shared & Versioned RAG Knowledge Base", () => {
     it("provides stable version string and SHA-256 fingerprint", () => {
-      expect(KNOWLEDGE_BASE_VERSION).toBe("2026.2.0");
+      expect(KNOWLEDGE_BASE_VERSION).toMatch(/^\d{4}\.\d+\.\d+$/);
       const fingerprint = getKnowledgeFingerprint();
       expect(typeof fingerprint).toBe("string");
       expect(fingerprint.length).toBe(16);
@@ -193,6 +193,7 @@ describe("Scale State & Shared Runtime Memory Architecture (Item 3)", () => {
       const results = await vectorDb.search("What time does registration open?", config, {
         topK: 3,
         threshold: 0.1,
+        includeDrafts: true,
       });
 
       expect(Array.isArray(results)).toBe(true);

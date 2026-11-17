@@ -1,4 +1,13 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+import { createReadCoalescer } from './readCoalescer';
+const adminReads = createReadCoalescer();
+const publicReads = createReadCoalescer();
+
+import { resolveApiBaseUrl } from './apiBase';
+
+const API_BASE_URL = resolveApiBaseUrl(import.meta.env.VITE_API_BASE_URL || '', {
+  development: import.meta.env.DEV,
+  pageOrigin: typeof window !== 'undefined' ? window.location?.origin : undefined,
+});
 const API_BASE = `${API_BASE_URL.replace(/\/$/, '')}/api`;
 
 export function apiUrl(path) {
@@ -35,27 +44,39 @@ export function resolveApiAssetUrl(url) {
 }
 
 export class ApiError extends Error {
-  constructor(status, message, code = null, rawDetail = null) {
+  constructor(status, message, code = null, rawDetail = null, requestId = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.rawDetail = rawDetail || message;
+    this.requestId = requestId;
   }
 }
 
 export async function request(path, options = {}) {
-  const { timeoutMs = 15000, ...fetchOptions } = options;
+  const { timeoutMs = 15000, responseType = "json", headers: providedHeaders, ...fetchOptions } = options;
+  const headers = new Headers(providedHeaders || {});
+  if (!headers.has("Accept")) headers.set("Accept", responseType === "blob" ? "*/*" : "application/json");
+  if (path.startsWith('/admin') && !headers.has('X-Request-ID')) {
+    headers.set('X-Request-ID', globalThis.crypto?.randomUUID?.() || `request-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`);
+  }
   const controller = new AbortController();
+  let responseRequestId = headers.get("X-Request-ID");
+  const relayAbort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener("abort", relayAbort, { once: true });
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       mode: 'cors',
       credentials: 'omit',
-      headers: { Accept: 'application/json', ...options.headers },
       ...fetchOptions,
-      signal: options.signal || controller.signal,
+      headers,
+      signal: controller.signal,
     });
+    const requestId = response.headers.get("X-Request-ID") || responseRequestId;
+    responseRequestId = requestId;
     if (response.status === 204 || response.status === 205) {
       return null;
     }
@@ -65,14 +86,24 @@ export async function request(path, options = {}) {
         502,
         "The API service returned an HTML response instead of JSON.",
         "ERR_INVALID_CONTENT_TYPE",
-        `API endpoint ${path} returned HTML.`
+        "Unexpected HTML response.",
+        requestId
       );
     }
-    const body = await response.json().catch(() => null);
+    if (response.ok && responseType === "blob") return await response.blob();
+    let body;
+    try { body = await response.json(); }
+    catch (error) {
+      if (error?.name === "AbortError") throw error;
+      if (response.ok) throw new ApiError(502, "The server returned an unreadable response.", "ERR_INVALID_RESPONSE", null, requestId);
+      body = null;
+    }
     if (!response.ok) {
       const detail = body?.detail || "Something went wrong. Please try again.";
       const code = body?.code || null;
-      throw new ApiError(response.status, detail, code, detail);
+      const apiError = new ApiError(response.status, detail, code, detail, body?.request_id || requestId);
+      apiError.retryAfter = response.headers.get("Retry-After");
+      throw apiError;
     }
     return body;
   } catch (error) {
@@ -80,35 +111,47 @@ export async function request(path, options = {}) {
       throw error;
     }
     if (error.name === 'AbortError') {
-      throw new ApiError(408, "The API request timed out.", "ERR_TIMEOUT", "Request aborted or timed out.");
+      throw new ApiError(408, "The API request timed out.", "ERR_TIMEOUT", "Request aborted or timed out.", responseRequestId);
     }
     if (error instanceof TypeError && String(error.message || "").toLowerCase().includes("failed to fetch")) {
       throw new ApiError(
         0,
         "Unable to reach NV Cyclothon servers. Please check your internet connection.",
         "ERR_NETWORK_OFFLINE",
-        error.message
+        error.message,
+        responseRequestId
       );
     }
     throw error;
   } finally {
     window.clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", relayAbort);
   }
 }
 
-export async function createAdminSession(adminKey) {
+export async function createAdminSession(adminKey, username) {
   return request("/admin/session", {
-    method: "POST",
+    method: "POST", credentials: 'include',
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ admin_key: adminKey }),
+    body: JSON.stringify({ admin_key: adminKey, ...(username ? {username} : {}) }),
   });
 }
 
-export async function refreshAdminSession(refreshToken) {
-  return request("/admin/session/refresh", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
+let sessionRestorePromise;
+export function refreshAdminSession() {
+  if (!sessionRestorePromise) {
+    sessionRestorePromise = request('/admin/session/refresh', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }).finally(() => { sessionRestorePromise = null; });
+  }
+  return sessionRestorePromise;
+}
+
+export function logoutAdminSession() {
+  return request('/admin/session/logout', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, body: '{}',
   });
 }
 
@@ -128,7 +171,11 @@ export async function getCheckinStatus() {
 }
 
 export async function getSiteSettings() {
-  return request(`/content/settings?_t=${Date.now()}`);
+  return publicReads.read('settings', () => request('/content/settings', { cache: 'no-store' }));
+}
+
+export async function getRegistrationAvailability() {
+  return publicReads.read('availability', () => request('/content/registration-availability', { cache: 'no-store' }));
 }
 
 export async function updateSiteSettings(accessToken, patch) {
@@ -222,7 +269,7 @@ export async function sendVolunteerCertificate(accessToken, id) {
 }
 
 export async function getCommunityPosts() {
-  return request("/community/posts");
+  return publicReads.read("community-posts", () => request("/community/posts"));
 }
 
 export async function submitCommunityPost(payload) {
@@ -285,11 +332,14 @@ export async function getAdminCommunityMedia(accessToken, key) {
 
 export function adminRequest(path, accessToken, options = {}) {
   const authHeader = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-  return request(`/admin${path}`, {
-    timeoutMs: options.timeoutMs || 45000,
-    ...options,
+  const execute = () => request(`/admin${path}`, {
+    timeoutMs: options.timeoutMs || 45000, ...options,
     headers: { ...authHeader, ...options.headers },
   });
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET') { adminReads.invalidate(); publicReads.invalidate(); return execute(); }
+  if (options.signal) return execute();
+  return adminReads.read(JSON.stringify([path, accessToken, options.headers || {}]), execute);
 }
 
 export function sendRegistrationFollowupLink(accessToken, registrationId) {
@@ -318,15 +368,10 @@ export function checkinRequest(path, accessToken, options = {}) {
 }
 
 export async function adminDownload(path, accessToken) {
-  const authHeader = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
-  const response = await fetch(`${API_BASE}/admin${path}`, {
-    headers: authHeader,
+  return request(`/admin${path}`, {
+    responseType:"blob", timeoutMs:60000,
+    headers: accessToken ? {Authorization:`Bearer ${accessToken}`} : {},
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.detail || "Unable to load the certificate preview.");
-  }
-  return response.blob();
 }
 
 // --- Partner API ---
@@ -582,6 +627,61 @@ export function adminAiCoPilot(accessToken, payload, options = {}) {
   });
 }
 
+// NDJSON events preserve HTTP authentication while progressively delivering the answer.
+export async function streamAdminAiCoPilot(accessToken, payload, { signal, onEvent, timeoutMs = 90000 } = {}) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  const abort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  let reader;
+  try {
+    const response = await fetch(`${API_BASE}/admin/ai/copilot`, {
+      method: 'POST', mode: 'cors', credentials: 'omit',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify({ ...payload, stream: true }), signal: controller.signal,
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new ApiError(response.status, body?.detail || 'Unable to start the assistant.', body?.code);
+    }
+    if (!response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      throw new ApiError(502, 'The assistant returned an invalid stream.', 'AI_STREAM_ERROR');
+    }
+    reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let result;
+    const consume = (line) => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line);
+      if (event.type === 'error') throw new ApiError(503, event.detail, event.code);
+      if (event.type === 'done') result = event;
+      onEvent?.(event);
+    };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) consume(line);
+      if (pending.length > 1048576) throw new ApiError(502, 'Invalid assistant stream frame.');
+    }
+    pending += decoder.decode();
+    if (pending.trim()) consume(pending);
+    if (!result) throw new ApiError(502, 'The answer was interrupted. Please retry.', 'AI_STREAM_INTERRUPTED');
+    return result;
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new ApiError(408, 'The assistant request timed out.', 'ERR_TIMEOUT');
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+    if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  }
+}
+
 export function adminAiFeedback(accessToken, payload) {
   return adminRequest('/ai/feedback', accessToken, {
     method: 'POST',
@@ -639,3 +739,22 @@ export function cancelAdminAiMessage(accessToken, id, payload = {}) {
 }
 
 
+
+export function generateParticipantBibs(accessToken, registrationIds) {
+  return adminRequest('/registrations/bibs/generate', accessToken, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ registration_ids: registrationIds }), timeoutMs: 60000,
+  });
+}
+
+export async function downloadParticipantBibs(accessToken, registrationIds) {
+  const response = await fetch(`${API_BASE}/admin/registrations/bibs/pdf`, {
+    method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ registration_ids: registrationIds }), signal: AbortSignal.timeout(90000),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body?.detail || 'Unable to download bib PDF.', body?.code);
+  }
+  return response.blob();
+}

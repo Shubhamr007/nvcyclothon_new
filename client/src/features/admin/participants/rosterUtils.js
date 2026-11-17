@@ -68,6 +68,7 @@ export function filterRosterRiders(riders, {
     if (searchText) {
       const match = [
         rider.id,
+        rider.bib_number,
         rider.full_name,
         rider.email,
         rider.phone,

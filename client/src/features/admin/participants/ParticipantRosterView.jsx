@@ -1,6 +1,7 @@
-import React, { useMemo, useCallback } from "react";
+import React, { useMemo, useCallback, useState } from "react";
 import { useDebouncedValue } from "../../../components/useDebouncedValue";
 import { downloadCsvFile } from "../../../utils/csv";
+import { BibManagementModal } from "./BibManagementModal";
 import { EventDayRaceRoster } from "./EventDayRaceRoster";
 import { BatchManagementModal } from "./BatchManagementModal";
 import { ParticipantQrModal } from "./ParticipantQrModal";
@@ -31,6 +32,7 @@ export function ParticipantRosterView({
   onFeedback,
 }) {
   const dispatch = useAppDispatch();
+  const [bibModalOpen, setBibModalOpen] = useState(false);
   const reduxKey = useAppSelector((state) => state.auth?.accessToken);
   const adminKey = propAdminKey || reduxKey;
 
@@ -131,6 +133,7 @@ export function ParticipantRosterView({
     }
     const headers = [
       "Rider ID",
+      "Bib Number",
       "Full Name",
       "Age",
       "Gender",
@@ -170,6 +173,7 @@ export function ParticipantRosterView({
 
     const rows = rosterFilteredRiders.map((r) => [
       `#${r.id}`,
+      r.bib_number || "",
       r.full_name || "",
       r.age !== null && r.age !== undefined ? r.age : "",
       r.gender || "",
@@ -269,6 +273,11 @@ export function ParticipantRosterView({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 print:hidden">
+        <div><h3 className="text-sm font-bold text-slate-900">Digital race bibs</h3><p className="mt-1 text-xs text-slate-600">10 Km · 1001 / 30 Km · 3001 / 60 Km · 6001 / Kids · K001</p></div>
+        <button type="button" onClick={() => setBibModalOpen(true)} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Generate / download bibs</button>
+      </div>
+      {bibModalOpen && <BibManagementModal riders={rosterFilteredRiders} selectedIds={selectedRosterIds} accessToken={adminKey} onClose={() => setBibModalOpen(false)} onRefresh={refresh} onFeedback={onFeedback} />}
       <EventDayRaceRoster
         riders={rosterFilteredRiders}
         paginatedRiders={rosterPaginatedRiders}
@@ -302,6 +311,7 @@ export function ParticipantRosterView({
         pageSize={rosterPageSize}
         totalPages={rosterTotalPages}
         onPageChange={(p) => dispatch(setRosterPage(p))}
+        onPageSizeChange={(size) => dispatch(setRosterPageSize(size))}
       />
 
       {/* QR CODE MODAL LIGHTBOX */}

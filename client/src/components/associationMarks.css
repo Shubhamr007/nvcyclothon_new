@@ -1,0 +1,9 @@
+.association-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.4rem; max-width: 100%; }
+.association-mark { display: flex; align-items: center; gap: .65rem; min-width: 0; max-width: 100%; }
+.association-mark-logo { display: grid; place-items: center; width: 48px; height: 48px; padding: 3px; flex-shrink: 0; border-radius: .6rem; background: #fff; border: 1px solid #d4ddeb; }
+.association-mark-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.association-mark-label { max-width: 190px; font-size: .75rem; font-weight: 600; line-height: 1.55; color: inherit; }
+.association-marks--compact { gap: .8rem; }
+.association-marks--compact .association-mark { gap: .4rem; }
+.association-marks--compact .association-mark-logo { width: 32px; height: 32px; padding: 2px; border-radius: .4rem; }
+.association-marks--compact .association-mark-label { font-size: .65rem; font-weight: 800; letter-spacing: .05em; }

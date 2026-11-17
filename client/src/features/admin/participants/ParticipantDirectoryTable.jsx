@@ -31,8 +31,8 @@ export const ParticipantDirectoryTable = memo(function ParticipantDirectoryTable
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
+      <div className="overflow-x-auto" role="region" aria-label="Participant directory, scroll horizontally for more columns" tabIndex={0}>
+        <table className="min-w-[760px] w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-900 font-bold">
             <tr>
               <th className="p-3.5 w-10 text-center">

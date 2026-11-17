@@ -95,6 +95,7 @@ function createEmailService(config, logger = console) {
       };
       const res = await fetch("https://api.resend.com/emails", {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: {
           Authorization: `Bearer ${config.resendApiKey}`,
           "Content-Type": "application/json",
@@ -105,7 +106,7 @@ function createEmailService(config, logger = console) {
         const errBody = await res.text();
         throw new Error(`Resend HTTP API error (${res.status}): ${errBody}`);
       }
-      logger.info(`Transactional email successfully delivered via Resend API to ${recipient}`);
+      logger.info(`Transactional email accepted by Resend API`);
       return true;
     } catch (err) {
       logger.warn(`Resend API delivery failed (${err.message}). Falling back to SMTP...`);
@@ -173,7 +174,7 @@ function createEmailService(config, logger = console) {
         );
         try {
           await getFallbackTransporter().sendMail(message);
-          logger.info(`Transactional email successfully delivered via fallback port ${fallbackPort}`);
+          logger.info(`Transactional email accepted via fallback port ${fallbackPort}`);
           return true;
         } catch (fallbackError) {
           logger.error("Transactional email delivery failed on both primary and fallback SMTP ports", {
@@ -322,14 +323,19 @@ function createEmailService(config, logger = console) {
   }
 
   return {
+    async sendRegistrationVerification({recipient, code}) {
+      return send({ recipient, subject: "Verify your email for NV Cyclothon",
+        text: `Your NV Cyclothon verification code is ${code}. It expires in 10 minutes. Do not share it. If you did not request it, ignore this email.`,
+        html: emailShell({title:"Verify your email",greeting:"Rider",body:`<p>Your verification code is <strong>${escapeHtml(code)}</strong>.</p><p>It expires in 10 minutes. Do not share it. If you did not request this code, ignore this message.</p>`}) });
+    },
     async sendRegistrationFollowup({ recipient, name, registrationId, formUrl, expiresAt }) {
-      const subject = "Please complete your NV Cyclothon 2026 participant details";
+      const subject = "Review your NV Cyclothon 2026 registration";
       const expiry = new Date(expiresAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }) + " IST";
-      const text = `Hi ${name || "Participant"},\n\nPlease complete the missing contact and address details for NV Cyclothon 2026 registration #${registrationId}.\n\nOpen your secure form: ${formUrl}\n\nThis one-time link expires on ${expiry}. For an under-18 participant, enter the parent or lawful guardian’s contact details. Submitting contact details does not record guardian consent; that is confirmed separately at check-in.\n\nNV Cyclothon 2026`;
+      const text = `Hi ${name || "Participant"},\n\nPlease review your registration and complete or correct your address and other editable details for NV Cyclothon 2026 registration #${registrationId}.\n\nOpen your secure form: ${formUrl}\n\nThis one-time link expires on ${expiry}. Existing names, email addresses and phone numbers are locked; contact the event team for corrections. Missing guardian details can be completed for under-18 participants. Submitting details does not record guardian consent.\n\nNV Cyclothon 2026`;
       const html = emailShell({
-        title: "Complete your participant details",
+        title: "Review your registration",
         greeting: name || "Participant",
-        body: `<p>Please complete the missing contact and address details for NV Cyclothon 2026 registration <strong>#${escapeHtml(registrationId)}</strong>.</p><p><a href="${escapeHtml(formUrl)}" style="display:inline-block;background:#ff5f3d;color:#071313;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open secure form</a></p><p>This one-time link expires on <strong>${escapeHtml(expiry)}</strong>. For an under-18 participant, enter the parent or lawful guardian’s contact details. Submitting contact details does not record guardian consent; that is confirmed separately at check-in.</p>`,
+        body: `<p>Please review your registration and complete or correct your address and other editable details for NV Cyclothon 2026 registration <strong>#${escapeHtml(registrationId)}</strong>.</p><p><a href="${escapeHtml(formUrl)}" style="display:inline-block;background:#ff5f3d;color:#071313;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Review registration</a></p><p>This one-time link expires on <strong>${escapeHtml(expiry)}</strong>. Existing names, email addresses and phone numbers are locked. Contact the event team to correct them. Missing guardian details can be completed for under-18 participants. Submitting details does not record guardian consent.</p>`,
       });
       return send({ recipient, subject, text, html });
     },

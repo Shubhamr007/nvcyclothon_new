@@ -63,6 +63,7 @@ async function callOllamaChat(config, {
   json = false,
   timeoutMs = 45000,
   signal: userSignal,
+  onToken,
 }) {
   if (!config.ollamaEnabled) {
     throw new Error("Ollama AI integration is disabled in server configuration.");
@@ -71,7 +72,8 @@ async function callOllamaChat(config, {
   const payload = {
     model: config.ollamaModel,
     messages,
-    stream: false,
+    stream: Boolean(onToken),
+    keep_alive: config.ollamaKeepAlive || "10m",
     options: {
       temperature,
       num_predict: maxTokens,
@@ -113,11 +115,53 @@ async function callOllamaChat(config, {
     );
   }
 
-  const data = await res.json();
+  let data;
+  let content = '';
+  if (onToken) {
+    if (!res.body) throw new ApiError(502, 'Model returned no response stream.', 'AI_STREAM_ERROR');
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let completed = false;
+    const consume = (line) => {
+      if (!line.trim()) return;
+      const event = JSON.parse(line);
+      if (event.error) throw new ApiError(503, 'The model could not complete the response.', 'AI_MODEL_ERROR');
+      const token = event.message?.content || '';
+      if (token) { content += token; onToken(token); }
+      if (event.done) { data = event; completed = true; }
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        pending += decoder.decode(value, { stream: true });
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) consume(line);
+        if (pending.length > 1048576) throw new Error('Oversized model stream frame');
+      }
+      pending += decoder.decode();
+      if (pending.trim()) consume(pending);
+      if (!completed) throw new ApiError(502, 'The model response was interrupted. Please retry.', 'AI_STREAM_INTERRUPTED');
+    } finally {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  } else {
+    data = await res.json();
+    content = data.message?.content || '';
+  }
+  const ms = (value) => value == null ? undefined : Math.round(value / 1e6);
   return {
-    content: data.message?.content || "",
-    totalDurationMs: data.total_duration ? Math.round(data.total_duration / 1e6) : undefined,
+    content,
+    totalDurationMs: ms(data.total_duration),
     model: data.model || config.ollamaModel,
+    timings: {
+      loadMs: ms(data.load_duration), promptEvalMs: ms(data.prompt_eval_duration),
+      generationMs: ms(data.eval_duration), promptTokens: data.prompt_eval_count,
+      outputTokens: data.eval_count,
+    },
   };
 }
 

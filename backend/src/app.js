@@ -1,13 +1,13 @@
+const {authorizeAdmin,requirePermission} = require("./services/adminPermissions");
+const {auditRequest} = require("./services/adminAudit");
 const crypto = require("crypto");
+const { requireSessionOrigin, createBrowserSession, restoreBrowserSession, revokeBrowserSession } = require('./services/adminBrowserSession');
 const bcrypt = require("bcryptjs");
 const express = require("express");
 const { createRateLimiter } = require("./middleware/rateLimit");
 const { setupAppSecurity, setupErrorHandler } = require("./middleware/appSecurity");
 const { UnauthorizedError } = require("./errors");
 const {
-  issueAdminToken,
-  issueAdminRefreshToken,
-  verifyAdminRefreshToken,
   requireAdmin,
 } = require("./services/security");
 const {
@@ -40,19 +40,19 @@ function createApp({ config, repository, emailService, cashfreeService, logger =
   const storageService = createStorageService(config);
 
   attachJobMethods(syncedRepository);
-  void initBackgroundJobsTable(syncedRepository).catch((err) => {
-    logger.error?.("[JobRepository] Initialization error:", err);
-  });
+  const jobsReady = initBackgroundJobsTable(syncedRepository);
+  jobsReady.catch(() => {});
 
-  const jobQueue = getJobQueue({ repository: syncedRepository });
+  const jobQueue = getJobQueue({ repository: syncedRepository, logger });
   registerStandardJobHandlers(jobQueue, { config, repository: syncedRepository, emailService });
 
-  setupAppSecurity(app, config);
+  setupAppSecurity(app, config, logger);
 
   app.post("/api/admin/session", async (req, res, next) => {
     try {
+      requireSessionOrigin(req, config);
       const key = req.ip || req.connection?.remoteAddress || "unknown";
-      rateLimiter.check({
+      await rateLimiter.checkAsync({
         scope: "admin",
         key,
         maximum: 10,
@@ -61,20 +61,15 @@ function createApp({ config, repository, emailService, cashfreeService, logger =
       });
 
       const payload = parseSchema(adminLoginSchema, req.body);
-      const adminUser = await repository.getAdminUser(config.adminUsername);
-      const passwordMatches = adminUser?.active
-        ? await bcrypt.compare(payload.admin_key, adminUser.password_hash)
-        : false;
+      const adminUser = await repository.getAdminUser(payload.username || config.adminUsername);
+      // Keep unknown/disabled account checks on the password-hashing path too.
+      const compared = await bcrypt.compare(payload.admin_key, adminUser?.password_hash || '$2b$12$v4uJ90rYyGUvMBD1Wwc9eOS6h4uVYsowl.drQMGjxcS.exNJVj5m6');
+      const passwordMatches = Boolean(adminUser?.active && compared);
       if (!passwordMatches) {
         throw new UnauthorizedError("Invalid administrator credentials");
       }
 
-      res.json({
-        access_token: issueAdminToken(config),
-        refresh_token: issueAdminRefreshToken(config),
-        token_type: "bearer",
-        expires_in: config.adminSessionTtlSeconds,
-      });
+      res.json(await createBrowserSession(req, res, repository, config, adminUser));
     } catch (error) {
       next(error);
     }
@@ -82,20 +77,21 @@ function createApp({ config, repository, emailService, cashfreeService, logger =
 
   app.post("/api/admin/session/refresh", async (req, res, next) => {
     try {
-      const refreshToken = String(req.body?.refresh_token || "").trim();
-      verifyAdminRefreshToken(refreshToken, config);
-      res.json({
-        access_token: issueAdminToken(config),
-        refresh_token: issueAdminRefreshToken(config),
-        token_type: "bearer",
-        expires_in: config.adminSessionTtlSeconds,
-      });
-    } catch (error) {
-      next(error);
-    }
+      requireSessionOrigin(req, config);
+      await rateLimiter.checkAsync({ scope: 'admin-refresh', key: req.ip || 'unknown', maximum: 120, seconds: 60 });
+      res.json(await restoreBrowserSession(req, res, repository, config));
+    } catch (error) { next(error); }
   });
 
-  app.use("/api/products", createProductsRouter({ config, repository }));
+  app.post("/api/admin/session/logout", async (req, res, next) => {
+    try {
+      requireSessionOrigin(req, config);
+      await revokeBrowserSession(req, res, repository, config);
+      res.status(204).end();
+    } catch (error) { next(error); }
+  });
+
+  app.use("/api/products", createProductsRouter({ config, repository:syncedRepository }));
   app.use("/api/orders", createOrdersRouter({ config, repository, rateLimiter }));
   app.use(
     "/api/cyclothon",
@@ -123,35 +119,35 @@ function createApp({ config, repository, emailService, cashfreeService, logger =
   app.use("/api/media", mediaModule.deliveryRouter);
   app.use("/api/uploads/image", mediaModule.uploadRouter);
 
-  const uploadsModule = createUploadsRouter({ config, repository });
-  app.use("/api/uploads", requireAdmin(config), uploadsModule.router);
+  const uploadsModule = createUploadsRouter({ config, repository:syncedRepository });
+  app.use("/api/uploads", requireAdmin(config, repository), requirePermission("*"), auditRequest, uploadsModule.router);
 
+  // Authenticate once before dispatching Admin subrouters (including SSE/jobs/AI).
+  app.use("/api/admin", requireAdmin(config, repository), authorizeAdmin, auditRequest);
   app.use(
     "/api/admin",
-    requireAdmin(config),
     createAdminSyncRouter({ repository: syncedRepository })
   );
 
   app.use(
     "/api/admin/jobs",
-    requireAdmin(config),
     createJobRouter({ jobQueue })
   );
 
   app.use(
     "/api/admin",
-    requireAdmin(config),
     createAdminRouter({
       config,
       repository: syncedRepository,
       emailService,
       jobQueue,
+      logger,
+      rateLimiter,
     })
   );
 
   app.use(
     "/api/admin/ai",
-    requireAdmin(config),
     createAiRouter({ config, repository: syncedRepository })
   );
 
@@ -173,9 +169,17 @@ function createApp({ config, repository, emailService, cashfreeService, logger =
     res.json({ status: "ok", service: config.appName });
   });
 
+  app.get(["/ready", "/api/ready"], async (_req,res,next) => {
+    try {
+      await jobsReady;
+      if (repository.pool) await repository.pool.query("SELECT 1");
+      res.json({status:"ready"});
+    } catch { next(new (require("./errors").ApiError)(503,"The service is not ready yet.")); }
+  });
+
   setupErrorHandler(app, logger);
 
-  return { app, rateLimiter, jobQueue };
+  return { app, rateLimiter, jobQueue, jobsReady };
 }
 
 module.exports = {

@@ -20,12 +20,12 @@ function drawCentered(page, text, y, size, font, color, pageWidth) {
 }
 
 async function generateRiderPassPdf({ templatePath, registration, checkinPayload, eventDate, assemblyPoint }) {
-  const distance = String(registration.ride_category || "").match(/\d+\s*Km/i)?.[0] || "Ride";
+  const distance = String(registration.ride_category || "").match(/\d+\s*Km/i)?.[0] || (registration.ride_category === "Kid-o-thon" ? "Kid-o-thon" : "Ride");
   return generateApprovedRiderPassPdf(
     {
       id: registration.id,
       name: registration.full_name,
-      bib: riderId(registration),
+      bib: registration.bib_number || riderId(registration),
       category: registration.ride_category,
       distance,
       startWave: "Wave A",

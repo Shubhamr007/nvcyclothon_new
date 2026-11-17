@@ -1,0 +1,60 @@
+.participant-registration.registration-page {
+  --registration-bg: #f3f6fd; --registration-ink: #14213d; --registration-muted: #526078; --registration-blue: #0067b8; --registration-accent: #b33b36; --registration-line: #d4ddeb;
+  background: radial-gradient(ellipse at 0 10%, #dfedff, transparent 55%), var(--registration-bg);
+  color: var(--registration-ink); padding: 8.5rem 1.5rem 5rem; min-height: 100vh;
+}
+.participant-registration.registration-page[data-registration-theme="dark"] {
+  --registration-bg: #0b1324; --registration-ink: #f2f6ff; --registration-muted: #b1bfd5; --registration-blue: #79c4ff; --registration-accent: #ffab9c; --registration-line: #33435b;
+  background: radial-gradient(ellipse at 0 10%, #172b47, transparent 55%), var(--registration-bg);
+}
+.participant-registration .registration-layout { max-width: 1240px; margin-inline: auto; display: grid; grid-template-columns: .85fr 1.15fr; align-items: start; gap: 4rem; }
+.participant-registration .registration-story { min-width: 0; }
+.participant-registration .registration-back { color: var(--registration-muted); display: inline-flex; align-items: center; gap: .5rem; font-size: .8rem; font-weight: 700; padding-block: .6rem; }
+.participant-registration .registration-kicker { margin-top: 1.5rem; color: var(--registration-blue); font-size: .65rem; font-weight: 800; text-transform: uppercase; letter-spacing: .15em; }
+.participant-registration .registration-story h1 { font-family: var(--event-font-display); font-size: clamp(2.8rem, 4.5vw, 4.5rem); font-weight: 800; letter-spacing: -.065em; line-height: 1.08; margin-top: 1.4rem; }
+.participant-registration .registration-story h1 em { font-family: var(--event-font-display); font-weight: 800; font-style: normal; color: var(--registration-blue); font-size: 1.2em; }
+.participant-registration .registration-story h1 > span { color: var(--registration-accent); }
+.participant-registration .registration-intro { color: var(--registration-muted); font-size: .95rem; line-height: 1.9; margin-top: 1.5rem; max-width: 410px; }
+.participant-registration .registration-intro strong { color: var(--registration-blue); }
+.participant-registration .registration-event-facts { display: grid; gap: 1.1rem; margin-block: 1.8rem; padding-block: 1.4rem; border-block: 1px solid var(--registration-line); }
+.participant-registration .registration-event-facts p { display: flex; align-items: center; gap: .8rem; font-size: .85rem; }
+.participant-registration .registration-event-facts svg { color: var(--registration-blue); flex-shrink: 0; }
+.participant-registration .registration-event-facts small { display: block; color: var(--registration-muted); margin-top: .3rem; }
+.participant-registration .registration-ticket { margin-top: 1.5rem; border: 1px dashed var(--registration-line); border-radius: 1.2rem; padding: 1.5rem; }
+.participant-registration .registration-ticket .registration-kicker { margin-top: 0; }
+.participant-registration .registration-ticket h2 { font-size: 1.5rem; font-weight: 700; margin-top: .7rem; }
+.participant-registration .registration-ticket-facts { display: flex; align-items: center; gap: 1rem; margin-top: 1rem; }
+.participant-registration .registration-ticket-facts strong { color: var(--registration-blue); font-size: 2rem; font-family: var(--event-font-metric); letter-spacing: -.06em; }
+.participant-registration .registration-ticket-facts span { font-size: .75rem; color: var(--registration-muted); }
+.participant-registration .registration-ticket-price { margin-top: .5rem; color: var(--registration-accent); font-size: 1.1rem; font-weight: 800; }
+.participant-registration .registration-ticket ul { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin-top: 1rem; }
+.participant-registration .registration-ticket li { display: flex; align-items: center; gap: .4rem; font-size: .75rem; }
+.participant-registration .registration-ticket li svg { color: var(--registration-blue); flex-shrink: 0; }
+.participant-registration .registration-ticket-note { font-size: .75rem; color: var(--registration-muted); line-height: 1.8; margin-top: 1rem; }
+.participant-registration .registration-form-panel { min-width: 0; border: 1px solid #d4ddeb; border-top: 4px solid #0067b8; border-radius: 1.5rem; background: #ffffff; color: #14213d; padding: 2rem; box-shadow: 0 20px 65px #001d4810; scroll-margin-top: 6rem; }
+.participant-registration .registration-form-intro { padding-bottom: 1.5rem; border-bottom: 1px solid #d4ddeb; margin-bottom: 1.5rem; }
+.participant-registration .registration-form-intro > span { color: #526078; font-size: .6rem; letter-spacing: .1em; text-transform: uppercase; font-weight: 800; }
+.participant-registration .registration-form-intro p { font-family: var(--event-font-display); font-size: 1.5rem; line-height: 1.3; letter-spacing: -.04em; font-weight: 700; margin-top: .8rem; }
+.participant-registration .registration-form-intro strong { color: #0067b8; font-weight: 700; }
+.participant-registration .registration-form-panel form button[type="submit"] { background: #0067b8; color: #fff; }
+.participant-registration .registration-form-panel form [aria-current="step"] { background: #e5f1ff; border-color: #0067b8; color: #005a9e; }
+.participant-registration .registration-form-panel label:has(input[type="radio"]:checked) { background: #e5f1ff; border-color: #0067b8; box-shadow: none; }
+.participant-registration .registration-form-panel :is(h2,h3) { color: #14213d; }
+.participant-registration .registration-form-panel :is(button,a,input,select,summary):focus-visible { outline-color: #0067b8; }
+.participant-registration .registration-payment-note { display: flex; align-items: flex-start; gap: .7rem; padding-top: 1.5rem; border-top: 1px solid #d4ddeb; margin-top: 1.5rem; color: #526078; font-size: .7rem; line-height: 1.8; }
+.participant-registration .registration-payment-note svg { color: #0067b8; flex-shrink: 0; }
+.participant-registration .registration-payment-note strong { color: #0067b8; }
+.participant-registration .registration-guardian-note { color: #526078; font-size: .7rem; line-height: 1.8; margin-top: .8rem; }
+.participant-registration .registration-guardian-note strong { color: #b33b36; }
+@media (max-width: 1000px) { .participant-registration .registration-layout { gap: 2rem; grid-template-columns: .8fr 1.2fr; } .participant-registration .registration-form-panel { padding: 1.4rem; } }
+@media (max-width: 760px) {
+  .participant-registration.registration-page { padding: 6.5rem 1rem 3rem; }
+  .participant-registration .registration-layout { grid-template-columns: 1fr; gap: 1.5rem; }
+  .participant-registration .registration-story h1 { font-size: 3.4rem; }
+  .participant-registration .registration-ticket { display: none; }
+  .participant-registration .registration-form-panel { padding: 1.1rem; border-radius: 1rem; }
+  .participant-registration .registration-story { display: grid; grid-template-columns: 1fr; }
+  .participant-registration .registration-story .is-compact.event-momentum { margin-top: .3rem; }
+}
+
+.participant-registration .registration-start { display: inline-flex; align-items: center; min-height: 44px; margin-top: 1.2rem; padding: .7rem 1.2rem; border-radius: 100px; background: #0067b8; color: #fff; font-size: .85rem; font-weight: 800; }

@@ -102,22 +102,39 @@ const KNOWLEDGE_CHUNKS = [
 1. RFID Timing: Precision dual-frequency RFID tags affixed to the back of the helmet or bike frame for 60 Km and 30 Km categories.
 2. Mandatory Timing Mats: Located at Start Gantry, intermediate timing points, turnaround points, and Finish Line. Skipping any timing mat leads to automatic DNF (Did Not Finish).
 3. Motorized Assistance: Pacing, towing, or holding onto motor vehicles immediately results in permanent disqualification (DQ).
-4. Awards & Ceremonies: Top 3 Male & Female podium finishers in 60 Km and 30 Km receive cash purses, trophies, and commemorative jerseys. Felicitation ceremony commences at 11:30 AM at SAF Ground amphitheater.`,
+4. 60 Km Road Challenge cash podium (one podium allocation): 1st place ₹21,000, 2nd place ₹10,000, and 3rd place ₹6,000 (₹37,000 total). Do not describe this as separate men's and women's prize pools. For other categories, use the prize details published by the event organizers. Felicitation ceremony commences at 11:30 AM at SAF Ground amphitheater.`,
   },
 ];
 
 const crypto = require("crypto");
 
-const KNOWLEDGE_BASE_VERSION = "2026.2.0";
+// Legacy content is retained for organizer review, not treated as approved policy.
+// Approval requires an owner, source document, approval timestamp and effective date.
+for (const chunk of KNOWLEDGE_CHUNKS) {
+  chunk.governance ??= {
+    status: "needs_review", owner: null, source: null,
+    approvedAt: null, effectiveFrom: null, effectiveUntil: null,
+  };
+}
+const KNOWLEDGE_BASE_VERSION = "2026.3.0";
+
+function isApprovedChunk(chunk, now = Date.now()) {
+  const g = chunk.governance;
+  return Boolean(g && g.status === "approved" && g.owner && g.source &&
+    Number.isFinite(Date.parse(g.approvedAt)) && Date.parse(g.approvedAt) <= now &&
+    Number.isFinite(Date.parse(g.effectiveFrom)) && Date.parse(g.effectiveFrom) <= now &&
+    (!g.effectiveUntil || (Number.isFinite(Date.parse(g.effectiveUntil)) && Date.parse(g.effectiveUntil) > now)));
+}
 
 function getKnowledgeFingerprint() {
   const content = KNOWLEDGE_CHUNKS.map(
-    (c) => `${c.id}|${c.title}|${(c.keywords || []).join(",")}|${c.content}`
+    (c) => `${c.id}|${c.title}|${(c.keywords || []).join(",")}|${c.content}|${JSON.stringify(c.governance)}`
   ).join(";;;");
   return crypto.createHash("sha256").update(content).digest("hex").slice(0, 16);
 }
 
 module.exports = {
+  isApprovedChunk,
   KNOWLEDGE_CHUNKS,
   KNOWLEDGE_BASE_VERSION,
   getKnowledgeFingerprint,

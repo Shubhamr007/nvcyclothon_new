@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useId } from "react";
 
 export function SemiCircleGauge({
   value = 0,
@@ -7,6 +7,7 @@ export function SemiCircleGauge({
   subLabel = "Progress toward 0 loss",
   formatValue = (v) => `${v}%`,
 }) {
+  const gradientId = useId();
   const radius = 70;
   const arcLength = Math.PI * radius;
   const clampedPercent = Math.min(Math.max((value / (target || 1)) * 100, 0), 100);
@@ -24,14 +25,15 @@ export function SemiCircleGauge({
       className="flex flex-col items-center justify-center p-5 rounded-2xl border border-slate-200/90 bg-white text-center shadow-xs"
       role="meter"
       aria-label={label}
-      aria-valuenow={value}
+      aria-valuenow={Math.min(Math.max(value, 0), Math.max(target, 1))}
+      aria-valuetext={`${formatValue(value)}. ${subLabel}`}
       aria-valuemin={0}
-      aria-valuemax={target}
+      aria-valuemax={Math.max(target, 1)}
     >
       <div className="relative w-48 h-28 sm:w-56 sm:h-32 shrink-0">
         <svg viewBox="0 0 200 115" className="w-full h-full overflow-visible" role="img" aria-hidden="true">
           <defs>
-            <linearGradient id="gaugeGradientAccessible" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#e11d48" />
               <stop offset="50%" stopColor="#d97706" />
               <stop offset="100%" stopColor="#059669" />
@@ -51,7 +53,7 @@ export function SemiCircleGauge({
           <path
             d="M 30 100 A 70 70 0 0 1 170 100"
             fill="none"
-            stroke="url(#gaugeGradientAccessible)"
+            stroke={`url(#${gradientId})`}
             strokeWidth="18"
             strokeLinecap="round"
             strokeDasharray={arcLength}
@@ -85,20 +87,9 @@ export function SemiCircleGauge({
         <p className="text-xs font-bold text-slate-700 mt-0.5">{subLabel}</p>
       </div>
 
-      {/* 3 ZONES FOOTER BADGES */}
-      <div className="mt-3.5 flex items-center justify-center gap-3.5 text-xs font-bold font-mono">
-        <span className="flex items-center gap-1.5 text-rose-900">
-          <span className="h-2 w-2 rounded-full bg-rose-600" />
-          Deficit
-        </span>
-        <span className="flex items-center gap-1.5 text-amber-950">
-          <span className="h-2 w-2 rounded-full bg-amber-600" />
-          Break-Even
-        </span>
-        <span className="flex items-center gap-1.5 text-emerald-950">
-          <span className="h-2 w-2 rounded-full bg-emerald-600" />
-          Surplus
-        </span>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-600">
+        <span>0% · Starting point</span>
+        <span>100% · Break-even target covered</span>
       </div>
     </div>
   );

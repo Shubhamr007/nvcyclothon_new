@@ -45,7 +45,7 @@ export const RosterTable = memo(function RosterTable({
                   aria-label="Select all on this page"
                 />
               </th>
-              <th className="py-3 px-3 font-mono font-semibold text-center w-16 text-slate-700 print:text-black">ID</th>
+              <th className="py-3 px-3 font-mono font-semibold text-center w-16 text-slate-700 print:text-black">ID / Bib</th>
               <th className="py-3 px-4 font-semibold text-slate-700">Rider Name</th>
               <th className="py-3 px-3 font-semibold text-center text-slate-700">Age / Gender</th>
               <th className="py-3 px-4 font-semibold text-slate-700">Route Category</th>

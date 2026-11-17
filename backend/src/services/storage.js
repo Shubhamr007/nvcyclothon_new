@@ -73,30 +73,16 @@ function createStorageService(config) {
     const folder = options.folder || "media";
     ensureSubdir(rootDir, folder);
 
-    // If SVG, sanitize and store directly (Sharp does not transcode vector to WebP by default without rasterization)
-    if (mime === "image/svg+xml") {
-      const svgText = buffer.toString("utf8");
-      // Basic SVG sanitization against script tags and event handlers
-      if (/<script[\s>]/i.test(svgText) || /on\w+\s*=/i.test(svgText) || /javascript:/i.test(svgText)) {
-        throw new ValidationError("SVG file contains prohibited embedded scripts or event handlers");
-      }
-      const key = generateSafeKey("svg");
-      const relativePath = path.join(folder, key);
-      const fullPath = path.join(rootDir, relativePath);
-      fs.writeFileSync(fullPath, buffer);
-      return {
-        key: relativePath,
-        url: `/api/media/${relativePath}`,
-        content_type: "image/svg+xml",
-        size_bytes: buffer.length,
-      };
+    // SVG uploads are rendered to WebP, never served as executable XML documents.
+    if (mime === 'image/svg+xml' && /<script[\s>]|on\w+\s*=|javascript:|<!DOCTYPE|<!ENTITY/i.test(buffer.toString('utf8'))) {
+      throw new ValidationError('SVG file contains prohibited embedded scripts, event handlers or document declarations');
     }
 
     // Process raster image through Sharp: auto-orient, limit pixels, resize, re-encode to WebP
     try {
       const image = sharp(buffer, {
         failOn: "warning",
-        limitInputPixels: 268402689, // protects against decompression bombs (~16384x16384)
+        limitInputPixels: 40000000, // protects against decompression bombs (~16384x16384)
       });
 
       const metadata = await image.metadata();
@@ -116,7 +102,6 @@ function createStorageService(config) {
           withoutEnlargement: true,
         })
         .webp({ quality })
-        .withMetadata({ orientation: undefined }) // strip EXIF GPS and camera metadata
         .toBuffer();
 
       const key = generateSafeKey("webp");
@@ -186,17 +171,14 @@ function createStorageService(config) {
    */
   function resolveFilePath(requestedKey) {
     if (!requestedKey) return null;
-    const normalized = path.normalize(String(requestedKey)).replace(/^(\.\.(\/|\\|$))+/, "");
-    const absoluteTarget = path.resolve(rootDir, normalized);
-
-    // Verify target path starts with rootDir
-    if (!absoluteTarget.startsWith(rootDir)) {
-      return null;
-    }
-
-    if (!fs.existsSync(absoluteTarget)) {
-      return null;
-    }
+    const key = String(requestedKey);
+    if (key.includes('\\') || key.includes('\0') || key.split('/').some((part) => part === '..' || part === '.')) return null;
+    const root = path.resolve(rootDir);
+    const absoluteTarget = path.resolve(root, key);
+    if (!absoluteTarget.startsWith(root + path.sep)) return null;
+    if (!fs.existsSync(absoluteTarget)) return null;
+    const real = fs.realpathSync(absoluteTarget);
+    if (!real.startsWith(fs.realpathSync(root) + path.sep) || !fs.statSync(real).isFile()) return null;
 
     return absoluteTarget;
   }

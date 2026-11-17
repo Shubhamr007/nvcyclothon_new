@@ -35,4 +35,11 @@ service-account*.json
 secrets.json
 
 # Documentation is maintained outside this repository.
-*.md
+*.[mM][dD]
+*.[mM][aA][rR][kK][dD][oO][wW][nN]
+*.[mM][dD][oO][wW][nN]
+*.[mM][kK][dD]
+
+# Plain-text documents, notes and exports (at any directory depth).
+*.[tT][xX][tT]
+*.[tT][eE][xX][tT]

@@ -75,7 +75,7 @@ export function SocialLinks({ variant = "pills", className = "", showLabels = fa
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-black uppercase tracking-wider text-white">
+              <span className="text-xs font-black uppercase tracking-wider text-white">
                       {platform.name}
                     </span>
                   </div>
@@ -134,11 +134,11 @@ export function SocialLinks({ variant = "pills", className = "", showLabels = fa
             className={`group inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold text-white/80 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md ${platform.hoverBg}`}
           >
             <Icon className="h-4 w-4 transition-transform group-hover:scale-110" />
-            <span className="font-black uppercase tracking-wider text-[11px]">
+            <span className="font-black uppercase tracking-wider text-xs">
               {platform.name}
             </span>
             {showLabels && (
-              <span className="text-[10px] text-white/50 group-hover:text-white/80">
+              <span className="text-xs text-white/70 group-hover:text-white/90">
                 {platform.handle}
               </span>
             )}

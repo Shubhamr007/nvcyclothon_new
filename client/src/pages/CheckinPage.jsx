@@ -45,7 +45,7 @@ function ParticipantMobileCard({ participant, busy, onCheckIn }) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate text-[15px] font-black leading-snug">
-            #{participant.id} · {participant.full_name}
+            {participant.bib_number ? `Bib ${participant.bib_number}` : `#${participant.id}`} · {participant.full_name}
           </p>
           <p className="mt-1 text-sm text-black/65">{participant.ride_category}</p>
         </div>
@@ -109,7 +109,7 @@ function CheckinResult({ result, resultRef }) {
             {duplicate ? "Already checked in" : "Check-in complete"}
           </p>
           <h2 className="mt-1 truncate text-lg font-black tracking-tight sm:text-2xl">
-            #{participant.id} · {participant.full_name}
+            {participant.bib_number ? `Bib ${participant.bib_number}` : `#${participant.id}`} · {participant.full_name}
           </h2>
           <p className="mt-1 text-xs text-black/70 sm:text-sm">
             {participant.ride_category} · {participant.city}
@@ -406,7 +406,7 @@ export function CheckinPage() {
       requestedQuery ?? event?.currentTarget?.elements?.["participant-search"]?.value ?? searchQuery
     ).trim();
     if (!query) {
-      setMessage("Enter rider id, phone, email, name, or city.");
+      setMessage("Enter bib number, rider ID, phone, email, name, or city.");
       return;
     }
     const numericOnly = /^\d+$/.test(query);
@@ -732,7 +732,7 @@ export function CheckinPage() {
                 id="participant-search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="ID, phone, email, or name"
+                placeholder="Bib, ID, phone, email, or name"
                 className="mt-0 flex-1 rounded-xl border border-black/15 bg-white px-3 text-base"
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -789,7 +789,7 @@ export function CheckinPage() {
                       {searchResults.map((participant) => (
                         <tr key={participant.id}>
                           <td className="p-3 align-top">
-                            <p className="font-black">#{participant.id} · {participant.full_name}</p>
+                            <p className="font-black">{participant.bib_number ? `Bib ${participant.bib_number}` : `#${participant.id}`} · {participant.full_name}</p>
                             <p className="mt-1 text-black/60">{participant.phone}</p>
                             <p className="text-black/60">{participant.email}</p>
                           </td>

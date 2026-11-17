@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NV Cyclothon · Public Accessibility Audit</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #14202b; background: #eef2f5; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 1080px; margin: auto; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    p { max-width: 75ch; }
+    button { border: 0; border-radius: 8px; background: #075b9b; color: white; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #14202b; outline-offset: 3px; }
+    #status { margin: 16px 0; font-weight: 700; }
+    #results { display: grid; gap: 16px; }
+    .theme-report { border: 1px solid #c5d0d8; border-radius: 12px; background: white; padding: 16px; }
+    .theme-report h2 { margin: 0 0 8px; font-size: 20px; }
+    .pass { color: #14613c; } .fail { color: #a51f2d; }
+    .report-list { padding-left: 22px; overflow-wrap: anywhere; }
+    .report-list li { margin: 5px 0; }
+    iframe { position: fixed; left: -10000px; top: 0; width: 1440px; height: 1100px; border: 0; }
+    code { background: #e9eef2; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>NV Cyclothon public accessibility audit</h1>
+    <p>This dependency-free browser audit scans visible text across the homepage in both themes. It checks WCAG AA text contrast (4.5:1, or 3:1 for large text), very small text, accessible names, image alternatives, and undersized interactive targets. Text over photos, gradients, video, and other complex imagery is flagged for manual review because CSS colors alone cannot measure its pixels.</p>
+    <button id="run" type="button">Run homepage audit</button>
+    <p id="status" role="status" aria-live="polite">Ready. Serve the client app locally, then run this page at <code>/accessibility-audit.html</code>.</p>
+    <div id="results"></div>
+  </main>
+  <iframe id="site" title="NV Cyclothon website under audit" src="/"></iframe>
+<script>
+(() => {
+  const frame = document.getElementById('site');
+  const status = document.getElementById('status');
+  const output = document.getElementById('results');
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const parse = (value) => {
+    const match = value.match(/rgba?\(([^)]+)\)/i);
+    if (!match) return null;
+    const vals = match[1].replace(/\//g, ',').split(/[\s,]+/).filter(Boolean).map(Number);
+    if (vals.length < 3 || vals.slice(0, 3).some(Number.isNaN)) return null;
+    return [vals[0], vals[1], vals[2], vals[3] === undefined || Number.isNaN(vals[3]) ? 1 : vals[3]];
+  };
+  const blend = (fg, bg) => {
+    const a = fg[3];
+    return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)).concat(1);
+  };
+  const luminance = (c) => {
+    const rgb = c.slice(0, 3).map((v) => {
+      const x = v / 255;
+      return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+  };
+  const contrast = (a, b) => {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  };
+  const visible = (el, win) => {
+    const cs = win.getComputedStyle(el), rect = el.getBoundingClientRect();
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0 && rect.width > 0 && rect.height > 0;
+  };
+  const compositeBackground = (el, doc, win) => {
+    const chain = [];
+    let visual = false;
+    for (let node = el; node && node !== doc; node = node.parentElement) {
+      const cs = win.getComputedStyle(node);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') visual = true;
+      const parsed = parse(cs.backgroundColor);
+      if (parsed) chain.push(parsed);
+    }
+    let bg = [255, 255, 255, 1];
+    for (let i = chain.length - 1; i >= 0; i--) bg = blend(chain[i], bg);
+    return { bg, visual };
+  };
+  const labelFor = (el, doc) => {
+    const section = el.closest('section,footer,header,main,nav,aside');
+    const heading = section?.querySelector('h1,h2,h3,[aria-label]');
+    return section?.getAttribute('aria-label') || section?.id || heading?.innerText?.trim().replace(/\s+/g, ' ').slice(0, 60) || section?.tagName?.toLowerCase() || 'page';
+  };
+  const accessibleName = (el, doc) => {
+    const labelled = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title');
+    const text = (el.innerText || el.value || '').trim();
+    if (labelled || text) return true;
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') {
+      if (el.id && doc.querySelector(`label[for="${CSS.escape(el.id)}"]`)) return true;
+      if (el.closest('label')) return true;
+    }
+    return false;
+  };
+  const auditTheme = async (theme) => {
+    const win = frame.contentWindow, doc = frame.contentDocument;
+    const current = doc.body.dataset.theme || 'light';
+    if (current !== theme) {
+      const toggle = doc.querySelector(`[aria-label="Switch to ${theme} theme"]`);
+      if (toggle) toggle.click();
+      else { doc.body.dataset.theme = theme; doc.documentElement.dataset.theme = theme; }
+      await sleep(350);
+    }
+    win.scrollTo(0, 0);
+    const pageHeight = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+    for (let y = 0; y < pageHeight; y += Math.max(600, win.innerHeight * .8)) {
+      win.scrollTo(0, y);
+      await sleep(140);
+    }
+    win.scrollTo(0, 0);
+    await sleep(250);
+    const contrastFails = [], smallText = [], imageFails = [], nameFails = [], targetFails = [], visualReviews = [];
+    const walker = doc.createTreeWalker(doc.body, win.NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode, text = node.nodeValue.trim(), el = node.parentElement;
+      if (!text || !el || !visible(el, win) || el.closest('[aria-hidden="true"],[hidden]')) continue;
+      const cs = win.getComputedStyle(el), fg0 = parse(cs.color);
+      if (!fg0) continue;
+      const { bg, visual } = compositeBackground(el, doc, win);
+      let opacity = 1;
+      for (let n = el; n && n !== doc; n = n.parentElement) opacity *= Number(win.getComputedStyle(n).opacity || 1);
+      const fg = [...fg0.slice(0, 3), fg0[3] * opacity];
+      const effective = blend(fg, bg);
+      const px = parseFloat(cs.fontSize) || 16;
+      const weight = parseInt(cs.fontWeight, 10) || 400;
+      const large = px >= 24 || (px >= 18.66 && weight >= 700);
+      const score = contrast(effective, bg);
+      if (score < (large ? 3 : 4.5)) contrastFails.push(`${labelFor(el, doc)} — “${text.slice(0, 100)}” ${score.toFixed(2)}:1, ${px.toFixed(1)}px`);
+      if (px < 12) smallText.push(`${labelFor(el, doc)} — “${text.slice(0, 80)}” ${px.toFixed(1)}px`);
+      if (visual && visualReviews.length < 100) visualReviews.push(`${labelFor(el, doc)} — “${text.slice(0, 80)}” (image/gradient background; inspect visually)`);
+    }
+    for (const img of doc.querySelectorAll('img')) if (visible(img, win) && !img.hasAttribute('alt') && !img.closest('[aria-hidden="true"]')) imageFails.push(img.currentSrc || img.src);
+    for (const el of doc.querySelectorAll('a,button,input,select,textarea,[role="button"],[tabindex]:not([tabindex="-1"])')) {
+      if (!visible(el, win) || el.disabled || el.getAttribute('aria-hidden') === 'true') continue;
+      if (!accessibleName(el, doc)) nameFails.push(`${el.tagName.toLowerCase()} in ${labelFor(el, doc)}`);
+      const r = el.getBoundingClientRect();
+      if ((el.tagName === 'A' || el.tagName === 'BUTTON') && (r.width < 24 || r.height < 24)) targetFails.push(`${el.tagName.toLowerCase()} “${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 60)}” ${Math.round(r.width)}×${Math.round(r.height)}px`);
+    }
+    return { theme, contrastFails, smallText, imageFails, nameFails, targetFails, visualReviews };
+  };
+  const render = (report) => {
+    const box = document.createElement('section'); box.className = 'theme-report';
+    const total = report.contrastFails.length + report.imageFails.length + report.nameFails.length + report.targetFails.length;
+    box.innerHTML = `<h2>${report.theme} theme: <span class="${total ? 'fail' : 'pass'}">${total ? `${total} issue(s)` : 'no automated failures'}</span></h2>`;
+    for (const [title, rows] of [['Contrast failures', report.contrastFails], ['Missing image alternatives', report.imageFails], ['Controls without an accessible name', report.nameFails], ['Links/buttons smaller than 24×24 CSS pixels', report.targetFails], ['Text under 12px (readability review)', report.smallText], ['Text over imagery or gradients (manual review)', report.visualReviews]]) {
+      const section = document.createElement('details'); section.open = rows.length > 0;
+      const summary = document.createElement('summary'); summary.textContent = `${title} (${rows.length})`; section.append(summary);
+      if (rows.length) { const ul = document.createElement('ul'); ul.className = 'report-list'; for (const row of rows.slice(0, 100)) { const li = document.createElement('li'); li.textContent = row; ul.append(li); } section.append(ul); }
+      box.append(section);
+    }
+    output.append(box);
+  };
+  document.getElementById('run').addEventListener('click', async () => {
+    output.replaceChildren();
+    if (!frame.contentDocument?.body) { status.textContent = 'The local site did not load. Start the client server and reload this audit page.'; return; }
+    status.textContent = 'Scanning visible homepage content in day and night themes…';
+    try {
+      const originalTheme = frame.contentDocument.body.dataset.theme || 'light';
+      for (const theme of ['light', 'dark']) render(await auditTheme(theme));
+      if ((frame.contentDocument.body.dataset.theme || 'light') !== originalTheme) {
+        const restore = frame.contentDocument.querySelector(`[aria-label="Switch to ${originalTheme} theme"]`);
+        if (restore) { restore.click(); await sleep(350); }
+      }
+      status.textContent = 'Audit finished. Image/gradient cases need visual review; small-text findings are advisory because WCAG does not specify a minimum font size.';
+    } catch (error) { status.textContent = `Audit failed: ${error.message}. Ensure the app and this page share the same origin.`; }
+  });
+})();
+</script>
+</body>
+</html>

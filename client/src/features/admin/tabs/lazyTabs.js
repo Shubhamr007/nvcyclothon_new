@@ -39,3 +39,5 @@ export const MembersTab = lazy(() =>
 export const SettingsTab = lazy(() =>
   import("./SettingsTab").then((m) => ({ default: m.SettingsTab })),
 );
+
+export const AccessTab = lazy(() => import("./AccessTab").then(m=>({default:m.AccessTab})));

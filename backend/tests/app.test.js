@@ -133,7 +133,7 @@ describe("NV Cyclothon Node backend", () => {
 
   it("creates and prevents duplicate registrations", async () => {
     const payload = {
-      full_name: "Test Rider",
+      address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Test Rider",
       email: "rider@example.com",
       phone: "+91 9876543210",
       age: 27,
@@ -195,7 +195,7 @@ describe("NV Cyclothon Node backend", () => {
 
   it("allows volunteer check-in with manual and QR flows", async () => {
     const manualPayload = {
-      full_name: "Manual Rider",
+      address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Manual Rider",
       email: "manual-rider@example.com",
       phone: "+91 9123456780",
       age: 25,
@@ -209,7 +209,7 @@ describe("NV Cyclothon Node backend", () => {
     };
 
     const qrPayload = {
-      full_name: "QR Rider",
+      address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "QR Rider",
       email: "qr-rider@example.com",
       phone: "+91 9234567890",
       age: 28,
@@ -285,7 +285,10 @@ describe("NV Cyclothon Node backend", () => {
       (item) => item.email === "qr-rider@example.com"
     );
 
-    expect(qrParticipant?.checkin_token).toBeTruthy();
+    // QR credentials are issued lazily when a pass is prepared, not at registration.
+    expect(qrParticipant).toBeTruthy();
+    qrParticipant.checkin_token = await runtime.repository.getOrCreateCheckinToken(qrParticipant.id);
+    expect(qrParticipant.checkin_token).toBeTruthy();
 
     const qrCheckin = await request(runtime.app)
       .post("/api/checkin/participants/scan")
@@ -465,7 +468,7 @@ describe("NV Cyclothon Node backend", () => {
     const underageRes = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Rider Under Twenty One",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Rider Under Twenty One",
         email: "under21@example.com",
         phone: "+919876543210",
         age: 19,
@@ -483,7 +486,7 @@ describe("NV Cyclothon Node backend", () => {
     const validRes = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Rider Over Twenty One",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Rider Over Twenty One",
         email: "over21@example.com",
         phone: "+919876543210",
         age: 23,
@@ -510,7 +513,7 @@ describe("NV Cyclothon Node backend", () => {
     const response = await request(runtime.app)
       .post("/api/cyclothon/registrations")
       .send({
-        full_name: "Closed Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Closed Rider",
         email: "closed-rider@example.com",
         phone: "+91 9345678901",
         age: 30,
@@ -645,14 +648,14 @@ describe("NV Cyclothon Node backend", () => {
       .send({
         volunteers: [
           {
-            full_name: "Kavita Rao",
+            address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Kavita Rao",
             email: "kavita@example.com",
             phone: "9876543220",
             role: "Hydration Point",
             organization: "Rewa Youth Club",
           },
           {
-            full_name: "Manish Tiwari",
+            address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Manish Tiwari",
             email: "manish@example.com",
             phone: "9876543221",
             role: "Route Marshal",
@@ -910,7 +913,7 @@ describe("NV Cyclothon Node backend", () => {
     });
 
     const validPayload = {
-      full_name: "Validation Tester",
+      address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Validation Tester",
       email: "valid@gmail.com",
       phone: "+91 9876543299",
       age: 25,
@@ -1063,7 +1066,7 @@ describe("NV Cyclothon Node backend", () => {
       });
 
       const payload = {
-        full_name: "Cashfree Rider",
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Cashfree Rider",
         email: "cashfree.rider@example.com",
         phone: "+91 9876543210",
         age: 26,
@@ -1087,7 +1090,7 @@ describe("NV Cyclothon Node backend", () => {
       expect(res.body.checkout).toBeTruthy();
       expect(res.body.checkout.provider).toBe("cashfree");
       expect(res.body.checkout.payment_session_id).toBe("session_token_abc_123");
-      expect(res.body.checkout.order_id).toBe(`cyclothon-${res.body.id}`);
+      expect(res.body.checkout.order_id).toMatch(/^cyclothon-[0-9a-f-]{36}$/);
 
       // Verify payment using verify-order endpoint
       const orderId = res.body.checkout.order_id;
@@ -1099,7 +1102,8 @@ describe("NV Cyclothon Node backend", () => {
               {
                 cf_payment_id: "cf_pay_test_001",
                 payment_status: "SUCCESS",
-                payment_amount: 899,
+                payment_amount: (await cashfreeRuntime.repository.getRegistrationByOrderId(orderId)).registration_fee_paise / 100,
+                payment_currency: "INR",
               },
             ],
           };
@@ -1135,7 +1139,8 @@ describe("NV Cyclothon Node backend", () => {
       // Seed a pending registration in mock tables
       cashfreeRuntime.repository.tables.cyclothon_registrations.push({
         id: 9999,
-        full_name: "Webhook Rider",
+        registration_fee_paise: 49900,
+        address_line1: "12 Rider Lane", state: "Madhya Pradesh", postal_code: "486001", full_name: "Webhook Rider",
         email: "webhook.rider@example.com",
         phone: "+91 9999999999",
         age: 30,
@@ -1152,7 +1157,7 @@ describe("NV Cyclothon Node backend", () => {
         type: "PAYMENT_SUCCESS_WEBHOOK",
         data: {
           order: { order_id: orderId },
-          payment: { cf_payment_id: paymentId },
+          payment: { cf_payment_id: paymentId, payment_status: "SUCCESS", payment_amount: 499, payment_currency: "INR" },
         },
       });
 
@@ -1367,7 +1372,7 @@ describe("NV Cyclothon Node backend", () => {
       expect(res.body.detail).toContain("SVG file contains prohibited embedded scripts");
     });
 
-    it("accepts and safely serves clean SVG images", async () => {
+    it("rasterizes clean SVG images before public delivery", async () => {
       const cleanSvg = Buffer.from(
         `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="green"/></svg>`
       );
@@ -1377,12 +1382,12 @@ describe("NV Cyclothon Node backend", () => {
 
       expect(res.statusCode).toBe(201);
       expect(res.body.success).toBe(true);
-      expect(res.body.format).toBe("svg");
-      expect(res.body.url).toMatch(/^\/api\/media\/media\/.*\.svg$/);
+      expect(res.body.format).toBe("webp");
+      expect(res.body.url).toMatch(/^\/api\/media\/media\/.*\.webp$/);
 
       const fetchRes = await request(runtime.app).get(res.body.url);
       expect(fetchRes.statusCode).toBe(200);
-      expect(fetchRes.headers["content-type"]).toContain("image/svg+xml");
+      expect(fetchRes.headers["content-type"]).toContain("image/webp");
       expect(fetchRes.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     });
   });
@@ -1392,11 +1397,9 @@ describe("NV Cyclothon Node backend", () => {
       "https://nvcyclothon.com",
       "https://www.nvcyclothon.com",
       "https://admin.nvcyclothon.com",
-      "https://api.nvcyclothon.com",
       "https://nvcyclothon.in",
       "https://www.nvcyclothon.in",
       "https://admin.nvcyclothon.in",
-      "https://preview.nvcyclothon.com",
       "http://localhost:5173",
       "http://localhost:3000",
       "http://127.0.0.1:5173",
@@ -1425,6 +1428,10 @@ describe("NV Cyclothon Node backend", () => {
       expect(optionsRes.headers["access-control-allow-origin"]).toBe(origin);
       expect(optionsRes.headers["access-control-allow-methods"]).toContain("POST");
       expect(optionsRes.headers["access-control-max-age"]).toBe("86400");
+    });
+
+    it('rejects unconfigured preview subdomains instead of granting wildcard trust', async () => {
+      await request(runtime.app).get('/health').set('Origin', 'https://preview.nvcyclothon.com').expect(403);
     });
 
     it("rejects unauthorized foreign origins", async () => {

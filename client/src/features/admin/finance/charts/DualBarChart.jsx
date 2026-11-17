@@ -4,8 +4,8 @@ import { TrendingUp, TrendingDown } from "lucide-react";
 export function DualBarChart({
   inflowTotal = 0,
   outflowTotal = 0,
-  inflowLabel = "Gross Inflow (Revenue)",
-  outflowLabel = "Gross Outflow (Expenses)",
+  inflowLabel = "Tracked Revenue",
+  outflowLabel = "Planned Expenses",
   comparisons = [],
 }) {
   const maxVal = Math.max(inflowTotal, outflowTotal, 1);
@@ -15,13 +15,13 @@ export function DualBarChart({
   return (
     <div
       role="region"
-      aria-label="Cash Inflow vs Outflow Comparative Chart"
+      aria-label="Tracked Revenue vs Planned Expenses Chart"
       tabIndex={0}
-      className="p-5 rounded-2xl border border-slate-200/90 bg-white space-y-4 shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
+      className="finance-comparison-chart p-5 rounded-2xl border border-slate-200/90 bg-white space-y-4 shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
     >
-      <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
         <span className="text-xs font-bold text-slate-950 uppercase tracking-wider font-mono">
-          Cash Inflow vs. Outflow Comparative
+          Tracked Revenue vs. Planned Expenses
         </span>
         <span className="text-xs font-mono font-bold text-slate-700">
           Scale max: ₹{maxVal.toLocaleString("en-IN")}
@@ -32,7 +32,7 @@ export function DualBarChart({
       <div className="space-y-3.5">
         {/* Inflow Bar */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-emerald-950 flex items-center gap-1.5">
               <TrendingUp className="h-4 w-4 text-emerald-700 shrink-0" />
               {inflowLabel}
@@ -52,7 +52,7 @@ export function DualBarChart({
 
         {/* Outflow Bar */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-rose-950 flex items-center gap-1.5">
               <TrendingDown className="h-4 w-4 text-rose-700 shrink-0" />
               {outflowLabel}
@@ -75,9 +75,9 @@ export function DualBarChart({
       {comparisons.length > 0 && (
         <div className="pt-2.5 border-t border-slate-200 space-y-2">
           {comparisons.map((c, i) => (
-            <div key={i} className="flex items-center justify-between text-xs py-0.5">
-              <span className="text-slate-800 font-medium truncate">{c.label}</span>
-              <div className="flex items-center gap-2 font-mono">
+            <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs py-0.5">
+              <span className="text-slate-800 font-medium">{c.label}</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono">
                 <span className="font-bold text-slate-950">₹{c.leftVal.toLocaleString("en-IN")}</span>
                 <span className="text-slate-500 font-bold">vs</span>
                 <span className="font-bold text-slate-800">₹{c.rightVal.toLocaleString("en-IN")}</span>

@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
-import { getSiteSettings } from "../api/http";
+import { shouldRefreshOnReturn } from '../api/refreshPolicy';
+import { createContext, useContext, useEffect, useState, useRef, useCallback } from "react";
+import { getRegistrationAvailability, getSiteSettings } from "../api/http";
 
 export const DEFAULT_SECTIONS = {
   experience: true,
@@ -16,7 +17,6 @@ export const DEFAULT_SECTIONS = {
   community: true,
 };
 
-import { RIDE_OPTIONS } from "../features/cyclothon/constants";
 
 export const DEFAULT_RACE_CATEGORIES = {
   "60 Km Road Challenge": {
@@ -64,15 +64,28 @@ const DEFAULT_SETTINGS = {
   vendor_applications_open: true,
   early_bird_limit: 50,
   early_bird_enabled: true,
+  event_capacity: 500,
   race_categories: DEFAULT_RACE_CATEGORIES,
   hero_images: [],
   feature_section: { enabled: false, eyebrow: "", title: "", body: "", image_url: "" },
-  prize_pool: { enabled: false, eyebrow: "Prize pool", title: "Ride for the podium.", body: "", total: "", prizes: [], terms: "" },
+  prize_pool: {
+    enabled: true,
+    eyebrow: "60 Km Road Challenge",
+    title: "Cash prizes",
+    body: "One podium allocation for the top three finishers.",
+    total: "₹37,000",
+    prizes: [
+      { label: "1st place", amount: "₹21,000", detail: "60 Km Road Challenge" },
+      { label: "2nd place", amount: "₹10,000", detail: "60 Km Road Challenge" },
+      { label: "3rd place", amount: "₹6,000", detail: "60 Km Road Challenge" },
+    ],
+    terms: "",
+  },
   participant_kit: {
-    enabled: true, eyebrow: "Every rider receives", title: "Your ride-day kit.",
-    body: "Every registered participant receives these essentials on race day.",
-    items: ["Event jersey", "Rider bib", "Finisher medal", "E-certificate", "Hydration support"],
-    note: "Included with every registered category.",
+    enabled: true, eyebrow: "Included with your category", title: "Your ride-day kit.",
+    body: "Each ride has its own kit. Check the inclusions for your selected category.",
+    items: ["Category-specific rider kit", "See your selected category for inclusions"],
+    note: "Jerseys are included with the 60 km Road and 30 km MTB challenges.",
   },
   sections: DEFAULT_SECTIONS,
   social_links: {
@@ -96,27 +109,37 @@ export function SiteSettingsProvider({ children }) {
     error: null,
   });
 
-  const loadSettings = () => {
-    return getSiteSettings()
-      .then((settings) => {
+  const lastAttempt = useRef(0);
+  const loadVersion = useRef(0);
+  const loadSettings = useCallback(() => {
+    lastAttempt.current = Date.now();
+    const version = ++loadVersion.current;
+    return Promise.all([
+      getSiteSettings(),
+      getRegistrationAvailability().catch(() => null),
+    ])
+      .then(([settings, registrationAvailability]) => {
+        if (version !== loadVersion.current) return;
         setState({
-          settings: mergeWithDefaults(settings),
+          settings: { ...mergeWithDefaults(settings), registration_availability: registrationAvailability },
           loading: false,
           error: null,
         });
       })
       .catch((error) => {
+        if (version !== loadVersion.current) return;
         setState((current) => ({ ...current, loading: false, error }));
       });
-  };
+  }, []);
 
   useEffect(() => {
     loadSettings();
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'visible' && shouldRefreshOnReturn(lastAttempt.current)) void loadSettings();
+    };
 
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        loadSettings();
-      }
+      refreshOnReturn();
     };
 
     const handleStorage = (e) => {
@@ -127,28 +150,24 @@ export function SiteSettingsProvider({ children }) {
 
     const handleCustomUpdate = (e) => {
       if (e.detail) {
-        setState({
-          settings: mergeWithDefaults(e.detail),
-          loading: false,
-          error: null,
-        });
+        loadSettings();
       } else {
         loadSettings();
       }
     };
 
-    window.addEventListener("focus", loadSettings);
+    window.addEventListener("focus", refreshOnReturn);
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("storage", handleStorage);
     window.addEventListener("nv:settings-updated", handleCustomUpdate);
 
     return () => {
-      window.removeEventListener("focus", loadSettings);
+      window.removeEventListener("focus", refreshOnReturn);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener("nv:settings-updated", handleCustomUpdate);
     };
-  }, []);
+  }, [loadSettings]);
 
   return (
     <SiteSettingsContext.Provider value={{ ...state, refreshSettings: loadSettings }}>
@@ -200,10 +219,13 @@ function mergeWithDefaults(raw) {
       typeof raw?.early_bird_enabled === "boolean"
         ? raw.early_bird_enabled
         : DEFAULT_SETTINGS.early_bird_enabled,
-    race_categories: {
-      ...DEFAULT_RACE_CATEGORIES,
-      ...(raw?.race_categories || {}),
-    },
+    event_capacity: Number.isInteger(raw?.event_capacity) && raw.event_capacity > 0
+      ? raw.event_capacity
+      : DEFAULT_SETTINGS.event_capacity,
+    race_categories: Object.fromEntries(Object.entries({ ...DEFAULT_RACE_CATEGORIES, ...(raw?.race_categories || {}) }).map(([name, category]) => [
+      name,
+      { ...(DEFAULT_RACE_CATEGORIES[name] || {}), ...category },
+    ])),
     sections,
     social_links: {
       ...DEFAULT_SETTINGS.social_links,
@@ -213,76 +235,7 @@ function mergeWithDefaults(raw) {
   };
 }
 
-export function getMergedRideOptions(customCategories, earlyBirdEnabled = true) {
-  return RIDE_OPTIONS.map((staticOption) => {
-    const custom = customCategories?.[staticOption.distance];
-    if (!custom) return staticOption;
-
-    const minAge =
-      custom.min_age !== undefined && custom.min_age !== null && custom.min_age !== ""
-        ? Number(custom.min_age) : null;
-    const maxAge =
-      custom.max_age !== undefined && custom.max_age !== null && custom.max_age !== ""
-        ? Number(custom.max_age) : null;
-    const capacity = custom.capacity ? Number(custom.capacity) : staticOption.capacity;
-
-    const defaultEb =
-      staticOption.distance === "60 Km Road Challenge" ? 89900 :
-      staticOption.distance === "30 Km MTB Challenge" ? 79900 :
-      staticOption.distance === "10 Km Green Ride" ? 39900 : 29900;
-    const defaultReg =
-      staticOption.distance === "60 Km Road Challenge" ? 109900 :
-      staticOption.distance === "30 Km MTB Challenge" ? 99900 :
-      staticOption.distance === "10 Km Green Ride" ? 49900 : 29900;
-    const defaultLw =
-      staticOption.distance === "60 Km Road Challenge" ? 129900 :
-      staticOption.distance === "30 Km MTB Challenge" ? 119900 :
-      staticOption.distance === "10 Km Green Ride" ? 59900 : 29900;
-
-    const earlyBirdPaise = custom.early_bird !== undefined ? Number(custom.early_bird) : defaultEb;
-    const regularPaise = custom.regular !== undefined ? Number(custom.regular) : defaultReg;
-    const lastWeekPaise = custom.last_week !== undefined ? Number(custom.last_week) : defaultLw;
-
-    const ebRupees = Math.round(earlyBirdPaise / 100);
-    const regRupees = Math.round(regularPaise / 100);
-    const lwRupees = Math.round(lastWeekPaise / 100);
-
-    const isKidOThon = staticOption.distance === "Kid-o-thon";
-    const isEarlyBirdActive = earlyBirdEnabled !== false;
-    const fee = isKidOThon
-      ? `₹${regRupees} fixed`
-      : isEarlyBirdActive
-        ? `₹${ebRupees} early bird`
-        : `₹${regRupees} regular`;
-    const pricing = isKidOThon
-      ? `₹${regRupees} fixed fee`
-      : isEarlyBirdActive
-        ? `₹${ebRupees} early bird · ₹${regRupees} regular · ₹${lwRupees} last week`
-        : `₹${regRupees} regular · ₹${lwRupees} last week (Early bird ended)`;
-
-    let description = staticOption.description;
-    if (staticOption.distance === "60 Km Road Challenge" && minAge) {
-      description = `A 60 km road test for determined riders aged ${minAge} and above.`;
-    } else if (staticOption.distance === "30 Km MTB Challenge" && minAge) {
-      description = `A 30 km mountain-bike challenge for riders aged ${minAge} and above.`;
-    } else if (staticOption.distance === "Kid-o-thon" && minAge && maxAge) {
-      description = `A joyful, family-friendly ride for ages ${minAge}–${maxAge} in a closed, monitored area.`;
-    }
-
-    return {
-      ...staticOption,
-      minAge,
-      maxAge,
-      capacity,
-      fee,
-      pricing,
-      description,
-      early_bird: earlyBirdPaise,
-      regular: regularPaise,
-      last_week: lastWeekPaise,
-    };
-  });
-}
+export { getMergedRideOptions } from "../features/cyclothon/rideOptions";
 
 export function formatEventDate(isoDate) {
   if (!isoDate) return "";

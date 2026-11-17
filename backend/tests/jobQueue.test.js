@@ -33,6 +33,22 @@ describe("Durable Background Jobs Architecture", () => {
     }
   });
 
+  it('returns active-only summaries without fetching old job history or large payloads', async () => {
+    const table = runtime.repository.tables.background_jobs;
+    const previous = table.slice();
+    table.splice(0, table.length,
+      { id: 'perf-old-success', status: 'completed', type: 'passes_generate', created_at: '2026-01-01', payload: { private: true } },
+      { id: 'perf-old-failure', status: 'failed', type: 'passes_generate', created_at: '2026-01-02' },
+      { id: 'perf-active', status: 'processing', type: 'passes_generate', progress: 10, created_at: '2026-01-03', payload: { private: true }, result: { huge: true } });
+    try {
+      const response = await request(runtime.app).get('/api/admin/jobs?status=active&summary=true')
+        .set('Authorization', `Bearer ${adminToken}`).expect(200);
+      expect(response.body.jobs.map((job) => job.id)).toEqual(['perf-active']);
+      expect(response.body.jobs[0]).not.toHaveProperty('payload');
+      expect(response.body.jobs[0]).not.toHaveProperty('result');
+    } finally { table.splice(0, table.length, ...previous); }
+  });
+
   it("lists background jobs via GET /api/admin/jobs", async () => {
     const res = await request(runtime.app)
       .get("/api/admin/jobs")

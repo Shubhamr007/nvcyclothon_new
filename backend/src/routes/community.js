@@ -96,7 +96,7 @@ function createCommunityRouter({ config, repository, rateLimiter, emailService, 
             { "Retry-After": "86400" }
           );
         }
-        rateLimiter.check({
+        await rateLimiter.checkAsync({
           scope: "community-post",
           key: requesterIp,
           maximum: 3,

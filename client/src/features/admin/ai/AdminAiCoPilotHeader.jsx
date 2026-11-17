@@ -16,7 +16,7 @@ export function AdminAiCoPilotHeader({
         <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
         <span className="font-semibold text-slate-800 truncate text-[11px]">
           {liveMetrics
-            ? `${liveMetrics.totalRiders} Riders • ₹${Number(liveMetrics.revenueInr).toLocaleString('en-IN')}`
+            ? `${liveMetrics.totalRiders ?? '—'} Riders • ${liveMetrics.revenueInr == null ? 'Revenue unavailable' : `₹${Number(liveMetrics.revenueInr).toLocaleString('en-IN')}`}`
             : 'Verified Event Context'}
         </span>
         <span

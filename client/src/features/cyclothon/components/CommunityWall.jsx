@@ -47,12 +47,12 @@ export function CommunityWall() {
     <section
       id="community"
       aria-labelledby="community-heading"
-      className="accessible-light-surface bg-[#f4f1e9] px-4 py-20 sm:px-6 sm:py-28 lg:px-8 text-[#071313] overflow-hidden"
+      className="accessible-light-surface event-canvas px-4 py-20 sm:px-6 sm:py-28 lg:px-8 event-ink overflow-hidden"
     >
       <div className="mx-auto max-w-3xl">
         <div className="text-center">
           <Reveal>
-            <p className="text-xs font-black tracking-[.28em] text-[#ff5f3d] uppercase">
+            <p className="text-xs font-black tracking-[.28em] event-coral uppercase">
               Community stories & memories
             </p>
             <h2
@@ -60,14 +60,14 @@ export function CommunityWall() {
               className="mt-3 text-4xl font-black leading-none tracking-[-.06em] uppercase md:text-6xl"
             >
               Share the ride,<br />
-              <span className="text-[#ff5f3d]">keep the memory.</span>
+              <span className="event-coral">keep the memory.</span>
             </h2>
-            <p className="mt-4 text-sm leading-6 text-[#071313]/70 max-w-xl mx-auto">
-              Add your photo, ride memory, or shout-out. Every submission is reviewed by our team and featured proudly in the{" "}
-              <a href="#stories" className="font-bold underline text-[#071313] hover:text-[#ff5f3d]">
-                Stories with Pedal Power
+            <p className="mt-4 text-sm leading-6 event-muted max-w-xl mx-auto">
+              Add your photo, ride memory, or shout-out. Submissions are reviewed by the event team before they can appear in the{" "}
+              <a href="#stories" className="font-bold underline event-ink hover:underline">
+                community stories
               </a>{" "}
-              wall above!
+              section.
             </p>
           </Reveal>
         </div>
@@ -123,7 +123,7 @@ function CommunitySubmissionForm({ onSubmitted }) {
   function finishSubmit() {
     setStatus({
       state: "success",
-      text: "Thanks — your submission is with the team for review! Once approved, it will be proudly featured in the Stories with Pedal Power showcase above.",
+      text: "Thanks — your submission is with the team for review! Once approved, it will be proudly featured in the community stories showcase above.",
     });
     setName("");
     setMessage("");
@@ -175,9 +175,9 @@ function CommunitySubmissionForm({ onSubmitted }) {
   return (
     <form
       onSubmit={submit}
-      className="w-full rounded-3xl bg-[#071313] p-6 text-white shadow-[10px_10px_0_#ff5f3d]"
+      className="w-full rounded-3xl event-contrast p-6 text-white shadow-[10px_10px_0_#ff5f3d]"
     >
-      <p className="text-xs font-black tracking-[.24em] text-[#d9ff38] uppercase">
+      <p className="text-xs font-black tracking-[.24em] event-accent uppercase">
         Add your memory
       </p>
       <h3 className="mt-2 text-2xl font-black leading-tight tracking-tight">
@@ -217,7 +217,7 @@ function CommunitySubmissionForm({ onSubmitted }) {
           />
           <span
             className={`mt-2 block text-xs tracking-[.1em] uppercase ${
-              messageRemaining < 0 ? "text-[#ff5f3d]" : "text-white/50"
+              messageRemaining < 0 ? "event-coral" : "text-white/50"
             }`}
           >
             {Math.max(messageRemaining, 0)} characters left
@@ -234,7 +234,7 @@ function CommunitySubmissionForm({ onSubmitted }) {
             className="mt-2 block w-full text-xs text-white/80 file:mr-3 file:rounded-full file:border file:border-white/30 file:bg-white/10 file:px-3 file:py-1 file:text-xs file:font-black file:uppercase file:text-white"
           />
           {imageError && (
-            <span className="mt-1 block text-[11px] text-[#ff5f3d]">{imageError}</span>
+            <span className="mt-1 block text-[11px] event-coral">{imageError}</span>
           )}
         </label>
 
@@ -251,10 +251,10 @@ function CommunitySubmissionForm({ onSubmitted }) {
         <button
           type="submit"
           disabled={disabled}
-          className="mt-2 inline-flex items-center justify-center rounded-full bg-[#d9ff38] px-5 py-3 text-xs font-black tracking-[.16em] uppercase text-[#071313] transition disabled:opacity-50"
+          className="mt-2 inline-flex items-center justify-center rounded-full event-highlight px-5 py-3 text-xs font-black tracking-[.16em] uppercase event-ink transition disabled:opacity-50"
         >
           {status.state === "loading" ? (
-            <LoadingIndicator label="Submitting…" className="text-[#071313]" inline />
+            <LoadingIndicator label="Submitting…" className="event-ink" inline />
           ) : (
             "Post to the wall"
           )}
@@ -264,7 +264,7 @@ function CommunitySubmissionForm({ onSubmitted }) {
             role="status"
             aria-live="polite"
             className={`text-xs ${
-              status.state === "error" ? "text-[#ff5f3d]" : "text-[#d9ff38]"
+              status.state === "error" ? "event-coral" : "event-accent"
             }`}
           >
             {status.text}

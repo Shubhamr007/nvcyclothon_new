@@ -86,7 +86,12 @@ function createAiRouter({ config, repository }) {
 
   router.post("/conversations/:id/cancel", async (req, res, next) => {
     try {
+      const conversation = await getConversation(repository, req.params.id, getOwnerId(req));
+      if (!conversation) throw new NotFoundError("Conversation not found.");
       const { messageId } = req.body || {};
+      if (messageId && !conversation.messages?.some((message) => message.id === messageId)) {
+        throw new NotFoundError("Message not found.");
+      }
       if (messageId) {
         await updateMessageStatus(repository, messageId, "cancelled");
       }
@@ -97,14 +102,32 @@ function createAiRouter({ config, repository }) {
   });
 
   router.post("/copilot", async (req, res, next) => {
+    const streaming = req.body?.stream === true;
+    const abortController = new AbortController();
+    const onClose = () => { if (!res.writableEnded) abortController.abort(); };
+    res.on("close", onClose);
+    const send = (type, payload) => {
+      if (!res.destroyed) res.write(JSON.stringify({ type, ...payload }) + "\n");
+    };
+    let partialContent = "";
+    let activeConversationId;
     try {
       const { messages, includeLiveContext = true, conversationId } = req.body || {};
-      if (!Array.isArray(messages) || messages.length === 0) {
-        throw new ValidationError("Messages array with at least one message is required.");
+      if (!Array.isArray(messages) || messages.length === 0 || messages.length > 50 ||
+          messages.some((m) => !m || !['user', 'assistant'].includes(m.role) || typeof m.content !== 'string' || m.content.length > 12000) ||
+          messages.reduce((sum, m) => sum + m.content.length, 0) > 60000 ||
+          messages.at(-1).role !== 'user' || !messages.at(-1).content.trim()) {
+        throw new ValidationError("Provide up to 50 user/assistant messages ending in a non-empty user question (maximum 60,000 characters).");
+      }
+      if (typeof includeLiveContext !== 'boolean' || (conversationId != null && typeof conversationId !== 'string')) {
+        throw new ValidationError("Invalid conversation options.");
       }
 
       const ownerId = getOwnerId(req);
-      let activeConversationId = conversationId;
+      activeConversationId = conversationId;
+      if (activeConversationId && !await getConversation(repository, activeConversationId, ownerId)) {
+        throw new NotFoundError("Conversation not found.");
+      }
       if (!activeConversationId && repository.createAiConversation) {
         const firstUser = messages.find((m) => m.role === "user")?.content || "New Thread";
         const conv = await createConversation(repository, {
@@ -126,16 +149,20 @@ function createAiRouter({ config, repository }) {
         savedUserMsgId = saved.id;
       }
 
-      const abortController = new AbortController();
-      req.on("close", () => {
-        if (!res.writableEnded) abortController.abort();
-      });
-
+      if (streaming) {
+        res.status(200).set({
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+        });
+        res.flushHeaders();
+        send("start", { conversationId: activeConversationId, userMessageId: savedUserMsgId });
+      }
       const result = await runAdminCoPilot(config, {
         messages,
         repository,
         includeLiveContext,
         signal: abortController.signal,
+        onToken: streaming ? (content) => { partialContent += content; send("token", { content }); } : undefined,
       });
 
       let savedAssistantMsgId = null;
@@ -151,14 +178,25 @@ function createAiRouter({ config, repository }) {
         savedAssistantMsgId = saved.id;
       }
 
-      res.json({
-        ...result,
-        conversationId: activeConversationId,
-        messageId: savedAssistantMsgId,
-        userMessageId: savedUserMsgId,
-      });
+      const payload = {
+        ...result, conversationId: activeConversationId,
+        messageId: savedAssistantMsgId, userMessageId: savedUserMsgId,
+      };
+      if (streaming) { send("done", payload); res.end(); }
+      else res.json(payload);
     } catch (err) {
-      next(err);
+      if (streaming && activeConversationId && partialContent && repository.saveAiMessage) {
+        await recordMessage(repository, {
+          conversationId: activeConversationId, role: "assistant", content: partialContent,
+          status: abortController.signal.aborted ? "cancelled" : "failed",
+        }).catch(() => {});
+      }
+      if (res.headersSent) {
+        send("error", { detail: abortController.signal.aborted ? "Generation cancelled." : "Unable to complete the answer. Please retry.", code: "AI_STREAM_ERROR" });
+        res.end();
+      } else next(err);
+    } finally {
+      res.off("close", onClose);
     }
   });
 
@@ -244,13 +282,15 @@ function createAiRouter({ config, repository }) {
 
   router.post("/rag/search", async (req, res, next) => {
     try {
-      const { query, topK = 3, threshold = 0.2 } = req.body || {};
+      const { query, topK = 3, threshold = 0.2, includeDrafts = false } = req.body || {};
       if (!query || typeof query !== "string" || !query.trim()) {
         throw new ValidationError("Query string is required for vector search.");
       }
       const results = await searchKnowledgeBase(query.trim(), config, {
         topK: Number(topK) || 3,
-        threshold: Number(threshold) || 0.2,
+        threshold: Math.max(0, Math.min(1, Number(threshold) || 0.2)),
+        repository,
+        includeDrafts: includeDrafts === true,
       });
       res.json({ query: query.trim(), count: results.length, results });
     } catch (err) {

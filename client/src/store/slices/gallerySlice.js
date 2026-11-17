@@ -29,7 +29,7 @@ export const deleteGalleryItems = createAsyncThunk(
   async ({ accessToken, ids }, { rejectWithValue }) => {
     try {
       const result = await bulkDeleteAdminRecords(accessToken, "gallery", ids);
-      return { result, deletedIds: ids };
+      return { result, deletedIds: result.deleted_ids || [] };
     } catch (err) {
       return rejectWithValue(err.message || "Failed to delete photographs.");
     }
@@ -207,7 +207,7 @@ export const gallerySlice = createSlice({
         state.items = state.items.filter((item) => !deletedIds.includes(item.id));
         state.selectedIds = state.selectedIds.filter((id) => !deletedIds.includes(id));
         state.deleteTargetItem = null;
-        state.feedbackMessage = `${action.payload.result?.deleted || deletedIds.length} photo(s) deleted.`;
+        state.feedbackMessage = `${action.payload.result?.deleted ?? deletedIds.length} photo(s) deleted.`;
       })
       .addCase(deleteGalleryItems.rejected, (state, action) => {
         state.isDeleting = false;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
@@ -27,12 +27,22 @@ export function AdminSlideOver({
   width = "max-w-xl",
   customWidth,
   side = "right",
-  docked = false,
+  docked: requestedDocked = false,
   bodyClassName,
   children,
   footer,
 }) {
+  const panelRef = useRef(null);
   const [mounted, setMounted] = useState(false);
+  const [canDock, setCanDock] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1200px)").matches);
+  const docked = requestedDocked && canDock;
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1200px)");
+    const update = () => setCanDock(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     setMounted(true);
@@ -49,6 +59,33 @@ export function AdminSlideOver({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!mounted || !isOpen || docked) return;
+    const previousFocus = document.activeElement;
+    const panel = panelRef.current;
+    const focusable = () => [...(panel?.querySelectorAll('button, a[href], input, select, textarea, [tabindex="0"]') || [])]
+      .filter((element) => !element.disabled && element.getClientRects().length > 0);
+    const frame = requestAnimationFrame(() => focusable()[0]?.focus());
+    const trapFocus = (event) => {
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first) return;
+      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    panel?.addEventListener("keydown", trapFocus);
+    return () => {
+      cancelAnimationFrame(frame);
+      panel?.removeEventListener("keydown", trapFocus);
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  }, [mounted, isOpen, docked]);
 
   const isRight = side === "right";
 
@@ -81,17 +118,18 @@ export function AdminSlideOver({
 
           {/* Slide-over Panel from Right (or Left) */}
           <motion.div
+            ref={panelRef}
             initial={{ x: isRight ? "100%" : "-100%" }}
             animate={{ x: 0 }}
             exit={{ x: isRight ? "100%" : "-100%" }}
             transition={{ type: "spring", damping: 28, stiffness: 300 }}
             style={docked && typeof customWidth === "number" ? { width: `${customWidth}px` } : undefined}
-            className={`relative z-10 flex h-full w-full ${docked && typeof customWidth === "number" ? "" : width} flex-col bg-white ${
+            className={`ops-drawer relative z-10 flex min-w-0 h-full w-full ${docked && typeof customWidth === "number" ? "" : width} flex-col bg-white ${
               isRight ? "border-l" : "border-r"
             } border-slate-200 ${docked ? "shadow-xl" : "shadow-2xl"} overflow-hidden`}
           >
             {/* Header */}
-            <div className="shrink-0 border-b border-slate-200 bg-white px-6 py-4.5 flex items-center justify-between gap-4">
+            <div className="ops-drawer-header shrink-0 border-b border-slate-200 bg-white px-6 py-4.5 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 {Icon && (
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#deecf9] text-[#005a9e] border border-[#c7e0f4] shadow-xs">
@@ -121,13 +159,13 @@ export function AdminSlideOver({
             </div>
 
             {/* Body Content */}
-            <div className={bodyClassName || "flex-1 overflow-y-auto p-6 space-y-5"}>
+            <div className={`ops-drawer-body min-h-0 min-w-0 ${bodyClassName || "flex-1 overflow-y-auto p-6 space-y-5"}`}>
               {children}
             </div>
 
             {/* Pinned Footer (Optional) */}
             {footer && (
-              <div className="shrink-0 border-t border-slate-200 bg-[#f8fafc] px-6 py-3.5 flex items-center justify-end gap-2.5">
+              <div className="ops-drawer-footer shrink-0 border-t border-slate-200 bg-[#f8fafc] px-6 py-3.5 flex items-center justify-end gap-2.5">
                 {footer}
               </div>
             )}

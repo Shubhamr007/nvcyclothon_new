@@ -22,7 +22,7 @@ export function FinanceRevenuePanel({
   const handleAddSponsor = (name, amount) => {
     setSponsorships((prev) => [
       ...prev,
-      { id: `sp-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), category: "associate", confirmed: true },
+      { id: `sp-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), category: "associate", confirmed: false },
     ]);
   };
   const handleDeleteSponsor = (id) => {
@@ -38,7 +38,7 @@ export function FinanceRevenuePanel({
   const handleAddVendor = (name, amount) => {
     setVendors((prev) => [
       ...prev,
-      { id: `vn-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), confirmed: true },
+      { id: `vn-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), confirmed: false },
     ]);
   };
   const handleDeleteVendor = (id) => {
@@ -54,7 +54,7 @@ export function FinanceRevenuePanel({
   const handleAddDelegation = (name, amount) => {
     setDelegations((prev) => [
       ...prev,
-      { id: `del-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), confirmed: true },
+      { id: `del-${Date.now()}`, name, amount: Math.max(0, Number(amount) || 0), confirmed: false },
     ]);
   };
   const handleDeleteDelegation = (id) => {
@@ -81,7 +81,7 @@ export function FinanceRevenuePanel({
               </span>
             )}
             <span className="font-mono text-xs font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg">
-              Realized: ₹{summary.grossRevenue.toLocaleString("en-IN")}
+              Tracked: ₹{summary.grossRevenue.toLocaleString("en-IN")}
             </span>
           </div>
         </div>
@@ -120,7 +120,7 @@ export function FinanceRevenuePanel({
           </span>
         </div>
         <p className="text-xs text-slate-600 font-medium leading-relaxed">
-          Real-time gateway settlements across 60km, 30km, 10km, and Kids race tiers.
+          Paid registrations from the payment status records; commercial amounts count when explicitly marked confirmed below.
         </p>
       </div>
 
@@ -166,6 +166,9 @@ export function FinanceRevenuePanel({
 
       {/* ACTIVE TAB ITEMS (INLINE EDIT, CONFIRM TOGGLE, DELETE) */}
       <div>
+        <p className="mb-3 text-xs leading-5 text-slate-600">
+          Confirmed amounts affect the finance estimate. This status does not record receipt or bank settlement.
+        </p>
         {activeTab === "sponsors" && (
           <RevenueChannelTab
             items={sponsorships}

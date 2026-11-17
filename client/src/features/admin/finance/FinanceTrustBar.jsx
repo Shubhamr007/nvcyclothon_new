@@ -5,24 +5,24 @@ export function FinanceTrustBar({ onTriggerAiPrompt }) {
   const TRUST_ACTIONS = [
     {
       id: "sponsor-uc",
-      label: "Sponsor Fund Utilization (UC)",
+      label: "Sponsor Report Draft",
       icon: FileCheck,
       prompt:
-        "Draft an official Sponsor Fund Utilization Certificate (UC) for our Title and Associate Sponsors, detailing verified line-item allocations to highway safety ambulances, hydration stations, and RFID timing kits.",
+        "Prepare a sponsor fund utilization report draft using only the figures and supporting evidence supplied in this conversation. Clearly mark unknowns and do not state that expenses were paid or verified unless evidence is provided.",
     },
     {
       id: "tds-escrow",
-      label: "Prize Money & TDS (Sec 194B)",
+      label: "Prize Payout Review Draft",
       icon: Award,
       prompt:
-        "Draft a formal Prize Pool Escrow & TDS Compliance Statement under Section 194B of the Income Tax Act, confirming guaranteed prize money disbursement for 60km and 30km podium winners.",
+        "Prepare a prize-payout review checklist from the supplied prize amounts. Do not assert tax treatment, escrow, or completed payments; flag those for verification by the event's accountant.",
     },
     {
       id: "non-profit-disclosure",
-      label: "Non-Profit Transparency Memo",
+      label: "Event Finance Summary Draft",
       icon: Landmark,
       prompt:
-        "Draft a formal Public Accountability and Non-Profit Disclosure Statement for the RDCA Executive Committee, certifying that 100% of surplus funds are retained in the Youth Cycling Development Reserve.",
+        "Prepare an event income-and-expense summary from the supplied data. Do not claim a surplus transfer, non-profit status, or use of funds unless evidence is explicitly supplied; mark assumptions and missing records.",
     },
   ];
 
@@ -35,14 +35,14 @@ export function FinanceTrustBar({ onTriggerAiPrompt }) {
               <ShieldCheck className="h-4 w-4" />
             </span>
             <h3 className="text-base font-extrabold tracking-tight text-slate-900 flex items-center gap-2">
-              Event Financial Governance & Trust Center
+              Finance Documentation Drafts
               <span className="rounded-md bg-[#deecf9] border border-[#c7e0f4] px-2 py-0.5 text-xs font-bold text-[#005a9e]">
-                Statutory Verified
+                Review Required
               </span>
             </h3>
           </div>
           <p className="text-xs font-medium text-slate-600 leading-relaxed max-w-2xl">
-            Build unshakeable credibility with sponsors, statutory auditors, and riders by generating auditable compliance notes, tax certificates, and utilization statements.
+            Generate working drafts from entered figures. Reconcile them with invoices, receipts, and qualified finance review before external use.
           </p>
         </div>
 

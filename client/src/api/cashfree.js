@@ -7,15 +7,19 @@ function loadCheckout() {
     const script = document.createElement("script");
     script.src = "https://sdk.cashfree.com/js/v3/cashfree.js";
     script.async = true;
-    script.onload = () => {
-      if (window.Cashfree) {
-        resolve();
-      } else {
-        reject(new Error("Cashfree SDK failed to initialize."));
-      }
+    const fail = () => {
+      clearTimeout(timer);
+      checkoutScript = undefined;
+      script.remove();
+      reject(new Error("Unable to load secure Cashfree checkout. Please check your connection and retry."));
     };
-    script.onerror = () =>
-      reject(new Error("Unable to load secure Cashfree checkout. Please check your network and try again."));
+    const timer = setTimeout(fail, 15000);
+    script.onload = () => {
+      if (!window.Cashfree) return fail();
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = fail;
     document.head.appendChild(script);
   });
   return checkoutScript;
@@ -25,7 +29,7 @@ async function verifyWithRetry(verifyPayment, maxAttempts = 4, delayMs = 1500) {
   let lastError;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      return await verifyPayment();
+      return assertRegistrationConfirmed(await verifyPayment());
     } catch (err) {
       lastError = err;
       const msg = String(err?.message || "").toLowerCase();
@@ -52,15 +56,14 @@ export async function openCashfreeCheckout({ checkout, verifyPayment }) {
     redirectTarget: "_modal",
   });
 
-  if (result?.error) {
-    // If modal was dismissed or errored, verify with backend first in case payment completed
-    try {
-      return await verifyWithRetry(verifyPayment, 3, 1000);
-    } catch {
-      throw new Error("Payment was not completed. No registration has been confirmed.");
-    }
-  }
-
-  return verifyWithRetry(verifyPayment, 4, 1500);
+  // A closed modal or SDK response is never proof of payment. Always ask our server.
+  return verifyWithRetry(verifyPayment, result?.error ? 3 : 4, result?.error ? 1000 : 1500);
 }
 
+export function assertRegistrationConfirmed(registration) {
+  if (!Number.isSafeInteger(registration?.id) || registration.id <= 0 ||
+      registration.payment_status !== "paid" || !["approved", "checked_in"].includes(registration.status)) {
+    throw new Error("Payment verification is not complete. Retry verification or contact the event team before making another payment.");
+  }
+  return registration;
+}

@@ -159,7 +159,7 @@ export function PolicyModal({ isOpen, onClose, initialTab = "refund" }) {
                   Official Event Policies & Legal Guidelines
                 </h2>
                 <p id={subtitleId} className="text-[11px] sm:text-xs text-white/70">
-                  NV Cyclothon 2026 · RDCA · Policy version nvc-2026-1 · 27 Oct 2026
+                  NV Cyclothon 2026 · RDCA · Policy version nvc-2026-2 · 18 Nov 2026
                 </p>
               </div>
             </div>
@@ -614,9 +614,9 @@ function PrivacyPolicyContent({ searchQuery }) {
         <>
           <p>Rewa District Cycling Association (RDCA), organiser of NV Cyclothon 2026, receives the information entered in the form:</p>
           <ul className="mt-2 list-disc pl-5 space-y-1 text-xs text-[#071313]/80">
-            <li><strong>Participant details:</strong> Name, email, phone, age, gender, city, optional postal address, ride category, organisation (if supplied), and jersey size.</li>
+            <li><strong>Participant details:</strong> Name, email, phone, age, gender, city, postal address (with an optional second address line), ride category, organisation (if supplied), and jersey size.</li>
             <li><strong>Under-18 entries:</strong> Parent/lawful guardian name, relationship, email, and phone, entered by the participant. Consent is recorded separately at check-in after the guardian is present; contact details alone do not establish consent.</li>
-            <li><strong>Follow-up details:</strong> We may email an expiring, one-time link to the participant to collect missing postal address, emergency-contact, or guardian contact details and attach them to the existing registration.</li>
+            <li><strong>Follow-up details:</strong> We may email an expiring, one-time link to the participant to review their saved registration, correct editable details, and complete missing address or guardian details. Existing names, email addresses and phone numbers are locked; corrections to these require the event team. Changes attach to the existing registration.</li>
             <li>We do not ask participants to upload Aadhaar or identity-document copies in the registration form.</li>
             <li><strong>Choices and records:</strong> Rider waiver and privacy acknowledgement, optional media permission, optional WhatsApp opt-in, registration, check-in and payment order/status records. The registration phone is used as the operational emergency contact.</li>
           </ul>
@@ -631,7 +631,7 @@ function PrivacyPolicyContent({ searchQuery }) {
       badgeColor: "bg-green-100 text-green-800 border-green-300",
       content: (
         <>
-          <p>We use participant and guardian details to create and manage entries, confirm category eligibility, allocate bibs and jerseys, check in riders, process and reconcile payments, send essential event updates, respond to safety issues, and issue event passes or certificates. The postal address is optional and is used for event correspondence or logistics if needed. WhatsApp messages are sent only after a separate opt-in. Promotional email or WhatsApp marketing is not part of registration.</p>
+          <p>We use participant and guardian details to create and manage entries, confirm category eligibility, allocate bibs and jerseys, check in riders, process and reconcile payments, send essential event updates, respond to safety issues, and issue event passes or certificates. Postal address line 1, city, state and PIN code are required for participant records and event correspondence or logistics. A second address line or landmark is optional. WhatsApp messages are sent only after a separate opt-in. Promotional email or WhatsApp marketing is not part of registration.</p>
           <p className="mt-2">Cashfree processes payment transactions. Our email, hosting, and database providers process information to operate the registration service. We do not ask this form for card credentials, UPI PINs, or banking passwords.</p>
         </>
       ),

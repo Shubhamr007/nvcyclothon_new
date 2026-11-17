@@ -41,7 +41,7 @@ export const deleteSelectedPartners = createAsyncThunk(
   async ({ accessToken, ids }, { rejectWithValue }) => {
     try {
       const result = await bulkDeleteAdminRecords(accessToken, "partner", ids);
-      return { result, deletedIds: ids };
+      return { result, deletedIds: result.deleted_ids || [] };
     } catch (err) {
       return rejectWithValue(err.message || "Failed to delete partner applications.");
     }
@@ -156,15 +156,18 @@ export const partnersSlice = createSlice({
   extraReducers: (builder) => {
     builder
       // Fetch Partners
-      .addCase(fetchPartners.pending, (state) => {
+      .addCase(fetchPartners.pending, (state, action) => {
+        state.fetchRequestId = action.meta.requestId;
         state.loading = true;
         state.error = null;
       })
       .addCase(fetchPartners.fulfilled, (state, action) => {
+        if (state.fetchRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.items = action.payload;
       })
       .addCase(fetchPartners.rejected, (state, action) => {
+        if (state.fetchRequestId !== action.meta.requestId) return;
         state.loading = false;
         state.error = action.payload;
       })

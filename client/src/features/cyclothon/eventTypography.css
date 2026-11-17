@@ -1,0 +1,119 @@
+/* The event's three font roles, with distinct display and reading scales. */
+:is(.participant-home, .participant-registration) {
+  --event-font-body: "Manrope", "Segoe UI", Arial, sans-serif;
+  --event-font-display: "Syne", "Manrope", Arial, sans-serif;
+  --event-font-metric: "Space Grotesk", "Manrope", Arial, sans-serif;
+  font-family: var(--event-font-body);
+  font-kerning: normal;
+}
+.participant-home :is(h1,h2,h3,h4),
+.participant-registration.registration-page :is(h1,h2,h3,h4),
+.participant-registration .registration-form-intro p {
+  font-family: var(--event-font-display);
+  font-style: normal;
+  text-wrap: balance;
+}
+.participant-home[data-event-theme] h2 {
+  font-size: clamp(1.85rem, 3.2vw, 2.9rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+.participant-home section.event-hero h1 {
+  font-family: var(--event-font-display);
+  font-size: clamp(3.6rem, 6.6vw, 6.5rem);
+  font-weight: 800;
+  line-height: 1.03;
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+  margin-block: 1.5rem 2rem;
+}
+.participant-home section.event-hero h1 > span { display: block; }
+.participant-home section.event-hero h1 .event-hero-ready { font-weight: 600; letter-spacing: -.065em; }
+.participant-home section.event-hero h1 em {
+  display: block;
+  width: fit-content;
+  font-family: var(--event-font-display);
+  font-size: 1.3em;
+  font-weight: 800;
+  font-style: normal;
+  line-height: 1.05;
+  letter-spacing: -.06em;
+  margin-top: .03em;
+  padding-bottom: .07em;
+  border-bottom: .035em solid currentColor;
+}
+.participant-home[data-event-theme] .event-section-heading h2 {
+  font-size: clamp(2.25rem, 4.5vw, 4.25rem);
+  font-weight: 600;
+  letter-spacing: -.045em;
+  line-height: 1.1;
+}
+.participant-home .event-section-heading h2 em,
+.participant-home .event-image-caption em,
+.participant-registration.registration-page .registration-story h1 em,
+:is(.participant-home, .participant-registration) .momentum-heading h2 em {
+  font-family: var(--event-font-display);
+  font-weight: 800;
+  font-style: normal;
+  font-size: 1em;
+  letter-spacing: inherit;
+}
+.participant-home[data-event-theme] .event-card-title h3 {
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.035em;
+}
+.participant-home[data-event-theme] .event-journey-stop h3 {
+  font-size: clamp(1.65rem, 2.7vw, 2.5rem);
+  font-weight: 600;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
+.participant-home[data-event-theme] :is(.event-hero-intro,.event-section-heading > p:last-child) {
+  font-size: clamp(1rem, 1.2vw, 1.1rem);
+  font-weight: 500;
+  line-height: 1.85;
+  letter-spacing: -.01em;
+}
+.participant-home[data-event-theme] .event-card-description { font-size: .95rem; line-height: 1.85; }
+.participant-home[data-event-theme] :is(.event-eyebrow,.event-card-top),
+.participant-registration.registration-page .registration-kicker {
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .1em;
+  line-height: 1.6;
+}
+.participant-registration.registration-page .registration-story h1 {
+  font-family: var(--event-font-display);
+  font-weight: 700;
+  font-style: normal;
+  font-size: clamp(2.7rem, 4.2vw, 4.25rem);
+  letter-spacing: -.045em;
+  line-height: 1.12;
+}
+.participant-home .event-distance,
+.participant-home .event-card-price strong,
+.participant-home .event-card-pricing,
+.participant-home .event-age,
+.participant-home .event-track-stop-number,
+.participant-home .event-journey-date,
+.participant-home #editions li > span,
+:is(.participant-home, .participant-registration) .momentum-countdown strong,
+.participant-registration .registration-ticket-facts strong,
+.participant-registration .registration-ticket-price {
+  font-family: var(--event-font-metric);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.participant-home[data-event-theme] .event-distance { letter-spacing: -.045em; }
+.participant-home[data-event-theme] .event-card-price strong { font-size: 1.5rem; }
+:is(.participant-home, .participant-registration) :is(button,input,select,textarea) {
+  font-family: var(--event-font-body);
+}
+@media (max-width: 380px) {
+  .participant-home section.event-hero h1 { font-size: 3.3rem; }
+  .participant-home[data-event-theme] .event-section-heading h2 { font-size: 2rem; }
+}

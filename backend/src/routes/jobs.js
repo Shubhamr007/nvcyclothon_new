@@ -1,3 +1,4 @@
+const {hasPermission} = require("../services/adminPermissions");
 const express = require("express");
 const { ValidationError, NotFoundError } = require("../errors");
 
@@ -11,6 +12,8 @@ function createJobRouter({ jobQueue }) {
         limit: limit ? Number(limit) : 50,
         status: status ? String(status).trim() : undefined,
         type: type ? String(type).trim() : undefined,
+        summary: req.query.summary === "true",
+        owner: hasPermission(req.adminSession,"*") ? undefined : req.adminSession.subject,
       });
       res.json({ jobs, count: jobs.length });
     } catch (err) {
@@ -22,7 +25,7 @@ function createJobRouter({ jobQueue }) {
     try {
       const { jobId } = req.params;
       const job = await jobQueue.getJob(jobId);
-      if (!job) {
+      if (!job || !hasPermission(req.adminSession,"*") && job.created_by !== req.adminSession.subject) {
         throw new NotFoundError(`Background job '${jobId}' not found`);
       }
       res.json(job);
@@ -34,6 +37,8 @@ function createJobRouter({ jobQueue }) {
   router.post("/:jobId/cancel", async (req, res, next) => {
     try {
       const { jobId } = req.params;
+      const job = await jobQueue.getJob(jobId);
+      if (!job || !hasPermission(req.adminSession,"*") && job.created_by !== req.adminSession.subject) throw new NotFoundError("Background job not found");
       const cancelled = await jobQueue.cancel(jobId);
       if (!cancelled) {
         throw new NotFoundError(`Background job '${jobId}' not found`);
@@ -54,6 +59,7 @@ function createJobRouter({ jobQueue }) {
       if (!type || typeof type !== "string") {
         throw new ValidationError("Job 'type' is required");
       }
+      if (!hasPermission(req.adminSession,"*") && !["certificates_generate","passes_generate","event_update_email"].includes(type)) throw new ValidationError("This job type is not available to your account.");
       if (!jobQueue.hasHandler(type)) {
         throw new ValidationError(`Unknown job type '${type}'`);
       }

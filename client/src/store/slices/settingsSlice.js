@@ -1,3 +1,4 @@
+import {can} from "../../features/admin/permissions";
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { getAdminSettings, updateSiteSettings } from "../../api/http";
 import { DEFAULT_SECTIONS, DEFAULT_RACE_CATEGORIES } from "../../state/SiteSettingsContext";
@@ -27,16 +28,20 @@ export const fetchAdminSettings = createAsyncThunk(
 
 export const saveAdminSettings = createAsyncThunk(
   "settings/saveAdminSettings",
-  async ({ accessToken, settings }, { rejectWithValue }) => {
+  async ({ accessToken, settings }, { rejectWithValue, getState }) => {
     try {
       const payload = {
         ...settings,
+        expected_updated_at: settings.updated_at || null,
         registration_open: Boolean(settings.registration_open),
-        early_bird_limit: Number(settings.early_bird_limit) || 50,
-        early_bird_enabled: Boolean(settings.early_bird_enabled !== false),
       };
-      await updateSiteSettings(accessToken, payload);
-      return payload;
+      // Pricing and capacity are owned by Finance. Never submit stale copies from this general site-settings form.
+      delete payload.early_bird_limit;
+      delete payload.early_bird_enabled;
+      delete payload.race_categories;
+      delete payload.event_capacity;
+      if (!can(getState().auth.user,"finance.write")) delete payload.event_date;
+      return await updateSiteSettings(accessToken, payload);
     } catch (err) {
       return rejectWithValue(err.message || "Failed to save settings");
     }
@@ -45,6 +50,7 @@ export const saveAdminSettings = createAsyncThunk(
 
 const initialState = {
   data: null,
+  savedData: null,
   activeSectionTab: "logistics",
   loading: false,
   saving: false,
@@ -109,6 +115,7 @@ export const settingsSlice = createSlice({
       .addCase(fetchAdminSettings.fulfilled, (state, action) => {
         state.loading = false;
         state.data = action.payload;
+        state.savedData = action.payload;
       })
       .addCase(fetchAdminSettings.rejected, (state, action) => {
         state.loading = false;
@@ -121,7 +128,10 @@ export const settingsSlice = createSlice({
       })
       .addCase(saveAdminSettings.fulfilled, (state, action) => {
         state.saving = false;
-        state.data = { ...state.data, ...action.payload };
+        const previousDraft = action.meta.arg.settings;
+        if (JSON.stringify(state.data) === JSON.stringify(previousDraft)) state.data = { ...state.data, ...action.payload };
+        else state.data.updated_at = action.payload.updated_at;
+        state.savedData = { ...previousDraft, ...action.payload };
         state.feedback = "All settings saved successfully.";
       })
       .addCase(saveAdminSettings.rejected, (state, action) => {

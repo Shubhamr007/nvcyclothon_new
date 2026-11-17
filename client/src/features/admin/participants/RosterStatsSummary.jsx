@@ -54,6 +54,7 @@ export const RosterStatsSummary = memo(function RosterStatsSummary({
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
           className="h-7 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-[#0078d4] focus:outline-none"
         >
+          <option value="15">15 per page</option>
           <option value="25">25 per page</option>
           <option value="50">50 per page</option>
           <option value="100">100 per page</option>

@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const sharp = require("sharp");
+const { UnsupportedMediaTypeError, TooLargeError } = require("../errors");
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -14,14 +15,10 @@ function profileDir(config) {
 
 async function storeProfileImage(config, file) {
   if (!file || !ALLOWED_MIME.has(String(file.mimetype || "").toLowerCase())) {
-    const error = new Error("Only JPEG, PNG, or WebP images are allowed.");
-    error.status = 400;
-    throw error;
+    throw new UnsupportedMediaTypeError("Only JPEG, PNG, or WebP images are allowed.");
   }
   if (file.size > MAX_IMAGE_BYTES) {
-    const error = new Error("Profile image exceeds the 5 MB limit.");
-    error.status = 413;
-    throw error;
+    throw new TooLargeError("Profile image exceeds the 5 MB limit.");
   }
   fs.mkdirSync(profileDir(config), { recursive: true });
   const key = `${Date.now().toString(36)}-${crypto.randomBytes(6).toString("hex")}.webp`;

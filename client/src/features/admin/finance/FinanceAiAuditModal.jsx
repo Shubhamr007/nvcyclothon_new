@@ -60,10 +60,10 @@ export function FinanceAiAuditModal({ open, onClose, summary }) {
 
   const handleCopy = () => {
     const text =
-      `NV CYCLOTHON 2026 - FINANCIAL HEALTH AUDIT\n\n` +
-      `• Gross Inflows: ₹${summary.grossRevenue.toLocaleString("en-IN")}\n` +
-      `• Gross Outflows: ₹${summary.grossExpenses.toLocaleString("en-IN")}\n` +
-      `• Net Surplus: ₹${summary.netProfit.toLocaleString("en-IN")} (${summary.profitMargin}% margin)\n` +
+      `NV CYCLOTHON 2026 - BUDGET RULES REVIEW (ESTIMATE)\n\n` +
+      `• Tracked Revenue: ₹${summary.grossRevenue.toLocaleString("en-IN")}\n` +
+      `• Planned Expenses: ₹${summary.grossExpenses.toLocaleString("en-IN")}\n` +
+      `• Modeled Net Position: ₹${summary.netProfit.toLocaleString("en-IN")} (${summary.profitMargin}% margin)\n` +
       `• Break-Even Turnout: ${summary.breakEvenRiders} riders\n\n` +
       `Key Takeaways:\n` +
       audit.findings.map((f) => `- ${f.title} (${f.metric}): ${f.verdict}`).join("\n");
@@ -81,8 +81,8 @@ export function FinanceAiAuditModal({ open, onClose, summary }) {
           <div className="flex items-center gap-3">
             <Sparkles className="h-5 w-5 text-[#0078d4]" />
             <div>
-              <h3 className="font-bold text-sm sm:text-base">AI Budget Health Check & Risk Radar</h3>
-              <p className="text-xs text-slate-500 font-medium">Heuristic audit of expense ratios, safety margins, and cashflow liquidity.</p>
+              <h3 className="font-bold text-sm sm:text-base">Budget Rules Review</h3>
+              <p className="text-xs text-slate-500 font-medium">Fixed rules and assumptions only; this does not check bank cash flow or source documents.</p>
             </div>
           </div>
           <button
