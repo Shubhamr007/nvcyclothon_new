@@ -2201,10 +2201,7 @@ class PostgresRepository {
   }
 
   async getAnalytics() {
-    const now = new Date();
-    const dayStartUtc = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-    );
+    const {day,start:dayStartUtc,end:dayEndUtc}=require("../services/registrationDay").registrationDay();
 
     const statusRows = await this.pool.query(
       `SELECT status, COUNT(*)::int AS count
@@ -2224,11 +2221,10 @@ class PostgresRepository {
        LIMIT 5`
     );
     const registrationsToday = await this.pool.query(
-      `SELECT COUNT(*)::int AS count
-       FROM cyclothon_registrations
-       WHERE created_at >= $1`,
-      [dayStartUtc]
-    );
+      `SELECT COUNT(*) FILTER (WHERE created_at >= $1 AND created_at < $2)::int AS count,
+        COUNT(*) FILTER (WHERE payment_verified_at >= $1 AND payment_verified_at < $2
+          AND payment_status='paid' AND status IN ('approved','checked_in'))::int AS confirmed_count
+       FROM cyclothon_registrations`, [dayStartUtc,dayEndUtc]);
     const delegationCount = await this.pool.query(
       "SELECT COUNT(*)::int AS count FROM delegations"
     );
@@ -2259,6 +2255,8 @@ class PostgresRepository {
       approved_registrations: statuses.approved || 0,
       checked_in_registrations: statuses.checked_in || 0,
       registrations_today: registrationsToday.rows[0].count,
+      confirmed_today: registrationsToday.rows[0].confirmed_count,
+      registration_day: day,
       registrations_by_route: routes,
       registrations_by_status: statuses,
       registrations_by_city: cityRows.rows.map((row) => ({

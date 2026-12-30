@@ -31,6 +31,7 @@ import {
 
 export function AdminPage() {
   const prefersReducedMotion = useReducedMotion();
+  const [participantView,setParticipantView]=useState(null);
   const [contentElement, setContentElement] = useState(null);
   useEffect(() => {
     if (!contentElement) return;
@@ -44,6 +45,7 @@ export function AdminPage() {
   }, [contentElement]);
   const dispatch = useAppDispatch();
   const { accessToken, accessTokenExpiresAt, message, loading, user } = useAppSelector((state) => state.auth);
+  useEffect(()=>setParticipantView(null),[user?.username]);
   const tokenRef = useRef(accessToken);
   tokenRef.current = accessToken;
   useEffect(() => {
@@ -192,19 +194,17 @@ export function AdminPage() {
     return <LoadingScreen label="Loading admin workspace…" />;
   }
 
-  const navigateTab = (nextTab) => {
+  const navigateTab = (nextTab,context={}) => {
     if (!canOpenTab(user,nextTab)) { setMessage("Your account cannot open that section."); return; }
-    if (nextTab === tab || confirmLeaveAdminDrafts()) setTab(nextTab);
+    if((nextTab!==tab || nextTab==='riders')&&!confirmLeaveAdminDrafts())return;
+    if(nextTab==='riders')setParticipantView({kind:'all',...context,requestId:Date.now()});
+    setTab(nextTab);
   };
 
   const activeTabLabel =
     NAVIGATION_GROUPS.flatMap((g) => g.items).find((i) => i.id === tab)?.label || "Overview";
 
-  const pendingRidersCount = Math.max(
-    0,
-    Number(data.analytics?.total_registrations || 0) -
-      Number(data.analytics?.approved_registrations || 0)
-  );
+  const pendingRidersCount=Number(data.analytics?.registrations_by_status?.pending || 0);
   const badges = { riders: pendingRidersCount };
 
   if (!data.analytics) {
@@ -312,6 +312,7 @@ export function AdminPage() {
                     {/* RIDER OPERATIONS */}
                     {tab === "riders" && (
                       <ParticipantsTab
+                        navigation={participantView}
                         riders={data.registrations}
                         onLoaded={handleRidersLoaded}
                         refresh={load}

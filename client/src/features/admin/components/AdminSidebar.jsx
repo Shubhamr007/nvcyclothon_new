@@ -79,45 +79,13 @@ const SidebarNavItem = React.memo(function SidebarNavItem({
   const Icon = item.icon;
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      aria-current={isActive ? "page" : undefined}
-      className={`ops-nav-item ${isActive ? "is-active" : ""}`}
-    >
-
-      <div className="flex items-center gap-2.5">
-        <Icon
-          className={`h-4 w-4 shrink-0 transition-colors ${
-            isActive
-              ? "text-[#0078d4]"
-              : "text-slate-500 group-hover:text-[#0078d4]"
-          }`}
-        />
-        <span>{item.label}</span>
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        {badgeCount !== undefined && badgeCount > 0 && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-xs font-black ${
-              isActive
-                ? "bg-[#deecf9] text-[#005a9e]"
-                : "bg-amber-100 text-amber-800"
-            }`}
-          >
-            {badgeCount}
-          </span>
-        )}
-        <ChevronRight
-          className={`h-3.5 w-3.5 transition-opacity ${
-            isActive
-              ? "opacity-0"
-              : "opacity-0 group-hover:opacity-75 text-slate-400"
-          }`}
-        />
-      </div>
-    </button>
+    <div className="relative">
+      <button type="button" onClick={handleClick} aria-current={isActive?"page":undefined} className={`ops-nav-item ${isActive?"is-active":""}`} style={{paddingRight:badgeCount>0?'4rem':undefined}}>
+        <div className="flex items-center gap-2.5"><Icon className={`h-4 w-4 shrink-0 ${isActive?'text-[#0078d4]':'text-slate-500'}`}/><span>{item.label}</span></div>
+        {!badgeCount&&<ChevronRight className="h-3.5 w-3.5 text-slate-400"/>}
+      </button>
+      {badgeCount>0&&<button type="button" title={`${badgeCount} pending registrations`} aria-label={`Show ${badgeCount} pending registrations`} onClick={()=>{onSelect(item.id,item.id==='riders'?{kind:'pending'}:{});onCloseMobile?.();}} className="absolute right-2 top-1/2 min-h-9 min-w-9 -translate-y-1/2 rounded-full bg-amber-100 px-2 text-xs font-bold text-amber-900 focus-visible:ring-2 focus-visible:ring-blue-600">{badgeCount}</button>}
+    </div>
   );
 });
 

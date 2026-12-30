@@ -177,3 +177,18 @@
 /* Keep dialogs reachable on short landscape screens, including while typing. */
 .ops-workspace .fixed.inset-0 > :is(section, div).bg-white { max-height: calc(100dvh - 2rem); overflow-y: auto; overscroll-behavior: contain; }
 @media print { .ops-workspace .fixed.inset-0 > :is(section, div).bg-white { max-height: none; overflow: visible; } }
+
+/* Registration metrics keep six cards aligned as the workspace narrows. */
+.ops-workspace .ops-registration-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.ops-workspace .ops-registration-metrics .ops-metric-card { border-right: 1px solid var(--ops-line); border-bottom: 1px solid var(--ops-line); }
+.ops-workspace .ops-registration-metrics .ops-metric-card:nth-child(3n) { border-right: 0; }
+.ops-workspace .ops-registration-metrics .ops-metric-card:nth-last-child(-n+3) { border-bottom: 0; }
+@media (max-width: 1100px) {
+  .ops-workspace .ops-registration-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ops-workspace .ops-registration-metrics .ops-metric-card { border-right: 1px solid var(--ops-line); border-bottom: 1px solid var(--ops-line); }
+  .ops-workspace .ops-registration-metrics .ops-metric-card:nth-child(2n) { border-right: 0; }
+  .ops-workspace .ops-registration-metrics .ops-metric-card:nth-last-child(-n+2) { border-bottom: 0; }
+}
+.ops-main[data-narrow="true"] .ops-registration-metrics { grid-template-columns: minmax(0,1fr); }
+.ops-main[data-narrow="true"] .ops-registration-metrics .ops-metric-card { border-right: 0; border-bottom: 1px solid var(--ops-line); }
+.ops-main[data-narrow="true"] .ops-registration-metrics .ops-metric-card:last-child { border-bottom: 0; }

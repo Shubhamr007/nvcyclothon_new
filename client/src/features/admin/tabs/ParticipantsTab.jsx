@@ -6,6 +6,7 @@ import { AiEmailBroadcastModal } from "../ai/AiEmailBroadcastModal";
 import { useAppSelector } from "../../../store/hooks";
 
 export function ParticipantsTab({
+  navigation,
   riders: propRiders,
   adminKey: propAdminKey,
   refresh: propRefresh,
@@ -16,6 +17,7 @@ export function ParticipantsTab({
   const [riders, setRiders] = useState(propRiders || []);
   const [loading, setLoading] = useState(false);
   const [viewMode, setViewMode] = useState("directory"); // "directory" | "roster"
+  useEffect(()=>{if(navigation)setViewMode("directory");},[navigation]);
   const [actionMessage, setActionMessage] = useState("");
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const hasFetchedRef = useRef(false);
@@ -124,6 +126,7 @@ export function ParticipantsTab({
         </div>
       ) : viewMode === "directory" ? (
         <ParticipantDirectoryView
+          navigation={navigation}
           riders={riders}
           adminKey={adminKey}
           refresh={handleRefresh}

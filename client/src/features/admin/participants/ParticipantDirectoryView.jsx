@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useCallback } from "react";
+import {filterRegistrationView,registrationViewLabel,indiaDay} from "./registrationViews";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useDebouncedValue } from "../../../components/useDebouncedValue";
 import { ParticipantDirectoryToolbar } from "./ParticipantDirectoryToolbar";
 import { ParticipantFinanceSummaryStrip } from "./ParticipantFinanceSummaryStrip";
@@ -28,6 +29,7 @@ import { useParticipantDirectoryActions } from "./useParticipantDirectoryActions
 import { ParticipantExpandedDetails } from "./ParticipantExpandedDetails";
 
 export function ParticipantDirectoryView({
+  navigation,
   riders = [],
   adminKey: propAdminKey,
   refresh,
@@ -55,6 +57,17 @@ export function ParticipantDirectoryView({
 
   const [certificateFile, setCertificateFile] = useState(null);
   const [paymentFilter, setPaymentFilter] = useState("all");
+  const [registrationView,setRegistrationView]=useState({kind:'all',day:indiaDay()});
+  useEffect(()=>{
+    if(!navigation)return;
+    setRegistrationView({kind:navigation.kind || 'all',day:navigation.day || indiaDay()});
+    setPaymentFilter('all');
+    dispatch(setDirectorySearchText(''));dispatch(setDirectoryRouteFilter('all'));
+    dispatch(setDirectoryStatusFilter('all'));dispatch(setDirectoryCertificateFilter('all'));
+    dispatch(clearDirectorySelectedIds());dispatch(setDirectoryPage(1));
+    setActiveRiderId(navigation.participantId || null);
+  },[navigation,dispatch]);
+
 
   const debouncedSearchText = useDebouncedValue(searchText.trim().toLowerCase(), 250);
 
@@ -66,14 +79,14 @@ export function ParticipantDirectoryView({
 
   // Filtering Directory
   const filteredRiders = useMemo(() => {
-    return filterDirectoryRiders(riders, {
+    return filterDirectoryRiders(filterRegistrationView(riders,registrationView), {
       certificateFilter,
       routeFilter,
       statusFilter,
       paymentFilter,
       searchText: debouncedSearchText,
     });
-  }, [riders, certificateFilter, routeFilter, statusFilter, paymentFilter, debouncedSearchText]);
+  }, [riders, registrationView, certificateFilter, routeFilter, statusFilter, paymentFilter, debouncedSearchText]);
 
   // Pagination
   const {
@@ -160,6 +173,15 @@ export function ParticipantDirectoryView({
       <ParticipantFinanceSummaryStrip riders={riders} />
 
       {/* 2. FILTER & SEARCH TOOLBAR CARD */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
+        <div><p className="text-sm font-bold text-blue-950">{registrationViewLabel(registrationView)}</p><p className="mt-1 text-xs text-blue-900">{filteredRiders.length} matching participants · newest first. Payment status is shown separately.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Registration period" value={registrationView.kind} className="min-h-10 rounded-lg border border-blue-300 bg-white px-3 text-sm" onChange={event=>{setRegistrationView({kind:event.target.value,day:indiaDay()});dispatch(setDirectoryPage(1));dispatch(clearDirectorySelectedIds());}}>
+            <option value="all">All participants</option><option value="registered_today">Registered today (IST)</option><option value="confirmed_today">Confirmed today (IST)</option><option value="pending">Awaiting payment or review</option>
+          </select>
+          {registrationView.kind!=='all'&&<button type="button" className="min-h-10 rounded-lg border border-blue-300 bg-white px-3 text-sm font-semibold" onClick={()=>{setRegistrationView({kind:'all',day:indiaDay()});dispatch(setDirectoryPage(1));dispatch(clearDirectorySelectedIds());}}>Clear period filter</button>}
+        </div>
+      </div>
       <ParticipantDirectoryToolbar
         searchText={searchText}
         onSearchTextChange={(val) => dispatch(setDirectorySearchText(val))}

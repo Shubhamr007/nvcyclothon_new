@@ -1,3 +1,4 @@
+import {indiaDay} from "../participants/registrationViews";
 import React, { memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { motion } from "framer-motion";
 import {
@@ -90,7 +91,7 @@ const ActivityRow = memo(function ActivityRow({ item }) {
       <ActivityIcon kind={item.kind} status={item.status} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate text-sm font-semibold text-slate-900">{item.title}</p>
+          <p className="truncate text-sm font-semibold text-slate-900">{item.onOpen?<button type="button" aria-label={`Open ${item.description}`} onClick={item.onOpen} className="rounded text-left text-blue-800 underline decoration-blue-200 underline-offset-2 focus-visible:ring-2 focus-visible:ring-blue-600">{item.title}</button>:item.title}</p>
           {item.status && <StatusBadge status={item.status} size="xs" />}
         </div>
         <p className="mt-0.5 truncate text-xs text-slate-500">{item.description}</p>
@@ -214,8 +215,11 @@ export function OverviewTab({ analytics = {}, riders = [], lastEvent, onNavigate
   const vendorsToReview = countReviewStatuses(analytics.vendors || [], VENDOR_REVIEW_STATUSES);
   const failedJobCount = failedJobs.length;
 
+  const registrationDay=analytics.registration_day || indiaDay();
   const metrics = [
-    { label: "Participants", value: totalRiders, description: `${Number(analytics.registrations_today || 0)} registered today`, icon: Users, iconColor: "bg-[#deecf9] text-[#005a9e]", tab: "riders" },
+    { label: "Participants", value: totalRiders, description: "All participant records · open full directory", icon: Users, iconColor: "bg-[#deecf9] text-[#005a9e]", tab: "riders" },
+    {label:"Registered today",value:Number(analytics.registrations_today || 0),description:"Created today · includes unpaid checkouts · IST",icon:Users,tab:"riders",onClick:()=>onNavigate("riders",{kind:"registered_today",day:registrationDay})},
+    {label:"Confirmed today",value:Number(analytics.confirmed_today || 0),description:"Payment verified today · confirmed entries · IST",icon:CheckCircle2,tab:"riders",onClick:()=>onNavigate("riders",{kind:"confirmed_today",day:registrationDay})},
     { label: "Partner applications", value: partnerTotal, description: `${partnersToReview} in review pipeline`, icon: Building2, iconColor: "bg-emerald-50 text-emerald-700", tab: "partners" },
     { label: "Vendor applications", value: vendorTotal, description: `${vendorsToReview} awaiting review`, icon: Store, iconColor: "bg-violet-50 text-violet-700", tab: "vendors" },
     { label: "Recent job failures", value: jobHistoryLoaded || failedJobCount ? failedJobCount : null, description: jobHistoryLoaded ? "Up to 25 recent failures · click to refresh" : "Click to load task history", onClick: loadJobHistory, icon: failedJobCount ? AlertTriangle : CheckCircle2, iconColor: failedJobCount ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700", tab: "overview" },
@@ -224,6 +228,7 @@ export function OverviewTab({ analytics = {}, riders = [], lastEvent, onNavigate
   const activity = useMemo(() => [
     ...recentRegistrations.map((record) => ({
       id: `registration-${record.id}`, kind: "registration", title: "New participant registration",
+      onOpen:()=>onNavigate("riders",{participantId:record.id}),
       description: [record.full_name, record.ride_category].filter(Boolean).join(" · "),
       status: record.payment_status || record.status, timestamp: record.created_at,
     })),
@@ -243,7 +248,7 @@ export function OverviewTab({ analytics = {}, riders = [], lastEvent, onNavigate
       error: job.status === "failed" ? job.error_message : null,
       status: job.status, timestamp: job.updated_at || job.created_at,
     })),
-  ].filter((item) => item.timestamp).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 7), [recentRegistrations, recentPartners, recentVendors, recentJobs]);
+  ].filter((item) => item.timestamp).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).slice(0, 7), [recentRegistrations, recentPartners, recentVendors, recentJobs,onNavigate]);
 
   const attention = [
     { id: "riders", label: "Participant registrations awaiting payment or review", count: pendingRiders, tab: "riders" },
@@ -274,7 +279,7 @@ export function OverviewTab({ analytics = {}, riders = [], lastEvent, onNavigate
         <button type="button" onClick={() => onNavigate("settings")}><span className="ops-action-dot" /><span>Manage event website</span><ArrowRight size={15} /></button>
       </div>
 
-      <section aria-label="Event overview metrics" className="ops-metric-grid">
+      <section aria-label="Event overview metrics" className="ops-metric-grid ops-registration-metrics">
         {metrics.map((item, index) => <MetricCard key={item.label} item={item} index={index} onNavigate={onNavigate} />)}
       </section>
 
@@ -319,7 +324,7 @@ export function OverviewTab({ analytics = {}, riders = [], lastEvent, onNavigate
             <ul className="divide-y divide-slate-100">
               {attention.map((item) => (
                 <li key={item.id}>
-                  <button type="button" onClick={() => item.tab && onNavigate(item.tab)} className="flex w-full items-center gap-3 py-3 text-left first:pt-4 last:pb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0078d4]">
+                  <button type="button" onClick={() => item.tab && onNavigate(item.tab,item.id==='riders'?{kind:'pending'}:{})} className="flex w-full items-center gap-3 py-3 text-left first:pt-4 last:pb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0078d4]">
                     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${item.id === "jobs" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
                       {item.id === "jobs" ? <AlertTriangle className="h-4 w-4" /> : <Clock3 className="h-4 w-4" />}
                     </span>

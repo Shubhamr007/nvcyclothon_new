@@ -175,6 +175,21 @@ suite('Real PostgreSQL registration concurrency regression', () => {
     try {await expect(cleanupLegacyPaymentColumns(repo.pool,{apply:true})).rejects.toThrow('unsupported table');}
     finally {await repo.pool.query('DROP TABLE legacy_cleanup_fixture');}
   });
+  it('reports India-day registration and confirmation counts consistently with participant filters',async()=>{
+    const {start,end,day}=require('../src/services/registrationDay').registrationDay();
+    const first=(await repo.createCyclothonRegistration(rider('today@example.com'),{paymentEnabled:true,createPaymentOrder:order})).registration;
+    const second=(await repo.createCyclothonRegistration(rider('older@example.com'),{paymentEnabled:true,createPaymentOrder:order})).registration;
+    const third=(await repo.createCyclothonRegistration(rider('cancelled@example.com'),{paymentEnabled:true,createPaymentOrder:order})).registration;
+    await repo.pool.query('UPDATE cyclothon_registrations SET created_at=$1 WHERE id=$2',[start,first.id]);
+    await repo.pool.query("UPDATE cyclothon_registrations SET created_at=$1,payment_verified_at=$2,payment_status='paid',status='approved' WHERE id=$3",[new Date(start.getTime()-1000),new Date(start.getTime()+1000),second.id]);
+    await repo.pool.query("UPDATE cyclothon_registrations SET created_at=$1,payment_verified_at=$2,payment_status='paid',status='cancelled' WHERE id=$3",[end,new Date(start.getTime()+1000),third.id]);
+    const result=await repo.getAnalytics();
+    expect(result).toMatchObject({registration_day:day,registrations_today:1,confirmed_today:1,registrations_by_status:{pending:1,approved:1,cancelled:1}});
+    const {filterRegistrationView}=await import('../../client/src/features/admin/participants/registrationViews.js');
+    const rows=await repo.listRegistrations();
+    expect(filterRegistrationView(rows,{kind:'registered_today',day}).map(row=>row.id)).toEqual([first.id]);
+    expect(filterRegistrationView(rows,{kind:'confirmed_today',day}).map(row=>row.id)).toEqual([second.id]);
+  });
   it('shares an exact registration rate budget across instances and accepts requests after expiry',async()=>{
     const first=createRateLimiter({store:new DatabaseRateLimitStore(repo)}), other=createRateLimiter({store:new DatabaseRateLimitStore(second)});
     const args={scope:'registration',key:'same-device',maximum:5,seconds:3600,message:'Too many attempts'};

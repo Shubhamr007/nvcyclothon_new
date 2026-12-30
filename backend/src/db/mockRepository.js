@@ -1108,11 +1108,11 @@ class MockRepository {
       cityMap[registration.city] = (cityMap[registration.city] || 0) + 1;
     }
 
-    const now = this.now();
-    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const registrationsToday = this.tables.cyclothon_registrations.filter(
-      (item) => new Date(item.created_at).getTime() >= dayStart.getTime()
-    ).length;
+    const now=this.now();
+    const {day,start,end}=require("../services/registrationDay").registrationDay(now);
+    const onDay=value=>value&&new Date(value)>=start&&new Date(value)<end;
+    const registrationsToday=this.tables.cyclothon_registrations.filter(row=>onDay(row.created_at)).length;
+    const confirmedToday=this.tables.cyclothon_registrations.filter(row=>row.payment_status==='paid'&&['approved','checked_in'].includes(row.status)&&onDay(row.payment_verified_at)).length;
 
     const activeOffers = this.tables.event_offers.filter((offer) => {
       if (!offer.active) {
@@ -1134,6 +1134,8 @@ class MockRepository {
       approved_registrations: statuses.approved || 0,
       checked_in_registrations: statuses.checked_in || 0,
       registrations_today: registrationsToday,
+      confirmed_today: confirmedToday,
+      registration_day: day,
       registrations_by_route: routes,
       registrations_by_status: statuses,
       registrations_by_city: Object.entries(cityMap)

@@ -1,3 +1,4 @@
+import {inIndiaDay,indiaDay} from "./registrationViews";
 import React from "react";
 import {
   ChevronRight,
@@ -83,6 +84,9 @@ export const ParticipantDirectoryRow = React.memo(function ParticipantDirectoryR
             </button>
           </div>
           <p className="font-bold text-sm text-slate-900">{rider.full_name}</p>
+          <p className="mt-1 text-[11px] text-slate-600">Registered {rider.created_at?new Date(rider.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'time unavailable'} IST</p>
+          {inIndiaDay(rider.created_at,indiaDay())&&<span className="mt-1 inline-block rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-900">Registered today</span>}
+
           <span className="text-xs text-slate-600 font-medium capitalize">
             {rider.gender || "Gender unstated"} • {rider.city || "Rewa"}
           </span>
