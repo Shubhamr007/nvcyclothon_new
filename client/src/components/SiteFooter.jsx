@@ -17,7 +17,7 @@ export function SiteFooter() {
 
   return (
     <>
-      <footer className="site-footer border-t border-white/10 bg-[#071313] px-5 py-12 text-white/60 overflow-hidden">
+      <footer className="site-footer border-t border-white/10 bg-[#0b1324] px-5 py-12 text-white/60 overflow-hidden">
         <div className="mx-auto max-w-[1400px] space-y-8">
           {/* Social Media Channels Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6">

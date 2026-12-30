@@ -13,7 +13,7 @@ export function VendorPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#071313] text-white">
+    <main className="public-page min-h-screen bg-[#071313] text-white">
       {/* Vendor Hero & Category Showcase */}
       <VendorSection onApplyClick={scrollToForm} />
 
