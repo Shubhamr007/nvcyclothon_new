@@ -78,34 +78,34 @@ export function SiteHeader({ theme, onToggleTheme }) {
       <header
         className={`site-header site-header--glass fixed inset-x-0 top-0 z-40 border-b transition-colors duration-200 ${
           isDark
-            ? "border-white/10 bg-[#071313] text-white"
-            : "border-[#071313]/10 bg-[#f4f1e9] text-[#071313]"
+            ? "border-white/10 bg-[#0b1324] text-white"
+            : "border-[#14213d]/10 bg-[#ffffff] text-[#14213d]"
         }`}
       >
         <a
           href="#main-content"
           className={`skip-link absolute left-3 top-2 rounded px-3 py-2 text-xs font-black ${
-            isDark ? "bg-[#d9ff38] text-[#071313]" : "bg-[#1a6b1a] text-white"
+            isDark ? "bg-[#d9ff38] text-[#14213d]" : "bg-[#0067b8] text-white"
           }`}
         >
           Skip to main content
         </a>
         <div
           className={`mx-auto flex h-20 w-full max-w-[1400px] items-center justify-between px-4 sm:px-6 lg:px-8 ${
-            isDark ? "text-white" : "text-[#071313]"
+            isDark ? "text-white" : "text-[#14213d]"
           }`}
         >
           {/* Logo with high-contrast badge in light theme */}
           <Link
             to="/"
             aria-label={`${EVENT.name} home`}
-            className="block shrink-0 rounded-xl focus:outline-none focus:ring-4 focus:ring-[#1a6b1a]"
+            className="block shrink-0 rounded-xl focus:outline-none focus:ring-4 focus:ring-[#0067b8]"
           >
             <div
               className={`flex items-center justify-center transition-all ${
                 isDark
                   ? ""
-                  : "rounded-xl bg-[#071313] px-3 py-1.5 shadow-sm border border-black/15"
+                  : "rounded-xl bg-[#0b1324] px-3 py-1.5 shadow-sm border border-black/15"
               }`}
             >
               <img
@@ -137,15 +137,15 @@ export function SiteHeader({ theme, onToggleTheme }) {
                         ? "font-black text-[#d9ff38]"
                         : "text-white/80 hover:text-[#d9ff38]"
                       : isActive
-                        ? "font-black text-[#1a6b1a]"
-                        : "text-[#1e2d2f] hover:text-[#1a6b1a]"
+                        ? "font-black text-[#0067b8]"
+                        : "text-[#14213d] hover:text-[#0067b8]"
                   }`}
                 >
                   {item.label}
                   {isActive && (
                     <span
                       className={`absolute -bottom-1 left-0 right-0 h-0.5 rounded-full ${
-                        isDark ? "bg-[#d9ff38]" : "bg-[#1a6b1a]"
+                        isDark ? "bg-[#d9ff38]" : "bg-[#0067b8]"
                       }`}
                     />
                   )}
@@ -163,7 +163,7 @@ export function SiteHeader({ theme, onToggleTheme }) {
               className={`grid h-10 w-10 place-items-center rounded-full border transition focus:outline-none focus:ring-4 ${
                 isDark
                   ? "border-white/30 text-white hover:bg-white/15 focus:ring-[#d9ff38]"
-                  : "border-[#071313]/25 text-[#071313] hover:bg-[#071313]/10 focus:ring-[#1a6b1a]"
+                  : "border-[#14213d]/25 text-[#14213d] hover:bg-[#14213d]/10 focus:ring-[#0067b8]"
               }`}
               aria-label={`Switch to ${isDark ? "light" : "dark"} theme`}
               title={`Switch to ${isDark ? "light" : "dark"} theme`}
@@ -176,8 +176,8 @@ export function SiteHeader({ theme, onToggleTheme }) {
               to="/register"
               className={`rounded-full px-3.5 py-2.5 sm:px-5 sm:py-3 text-xs font-black tracking-wider transition focus:outline-none focus:ring-4 hover:-translate-y-0.5 ${
                 isDark
-                  ? "bg-[#d9ff38] text-[#071313] focus:ring-white"
-                  : "bg-[#1a6b1a] text-white focus:ring-[#071313]"
+                  ? "bg-[#0067b8] text-white focus:ring-white"
+                  : "bg-[#0067b8] text-white focus:ring-[#14213d]"
               }`}
             >
               <span className="inline-flex items-center gap-1.5 sm:gap-2">
@@ -193,14 +193,14 @@ export function SiteHeader({ theme, onToggleTheme }) {
               className={`grid h-10 w-10 place-items-center rounded-xl border transition md:hidden focus:outline-none focus:ring-4 ${
                 isDark
                   ? "border-white/20 bg-white/5 text-white hover:bg-white/10 focus:ring-[#d9ff38]"
-                  : "border-[#071313]/20 bg-[#071313]/5 text-[#071313] hover:bg-[#071313]/10 focus:ring-[#1a6b1a]"
+                  : "border-[#14213d]/20 bg-[#14213d]/5 text-[#14213d] hover:bg-[#14213d]/10 focus:ring-[#0067b8]"
               }`}
               aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-navigation"
             >
               {mobileMenuOpen ? (
-                <X className={`h-5 w-5 ${isDark ? "text-[#d9ff38]" : "text-[#1a6b1a]"}`} />
+                <X className={`h-5 w-5 ${isDark ? "text-[#d9ff38]" : "text-[#0067b8]"}`} />
               ) : (
                 <Menu className="h-5 w-5" />
               )}

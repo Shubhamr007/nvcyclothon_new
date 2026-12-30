@@ -24,14 +24,14 @@ export function SiteHeaderMobileDrawer({
           transition={{ duration: 0.25, ease: "easeInOut" }}
           className={`mobile-nav-panel relative z-50 overflow-hidden border-b md:hidden shadow-2xl ${
             isDark
-              ? "border-white/15 bg-[#071313] text-white"
-              : "border-[#071313]/15 bg-[#f4f1e9] text-[#071313]"
+              ? "border-white/15 bg-[#0b1324] text-white"
+              : "border-[#14213d]/15 bg-[#ffffff] text-[#14213d]"
           }`}
         >
           <div className="mx-auto max-h-[calc(100vh-5.5rem)] overflow-y-auto px-4 py-5 space-y-3">
             <p
               className={`px-1 text-[10px] font-black uppercase tracking-[.25em] ${
-                isDark ? "text-[#d9ff38]" : "text-[#1a6b1a]"
+                isDark ? "text-[#d9ff38]" : "text-[#0067b8]"
               }`}
             >
               Menu & Categories
@@ -52,10 +52,10 @@ export function SiteHeaderMobileDrawer({
                       isActive
                         ? isDark
                           ? "border-[#d9ff38] bg-[#d9ff38]/10 text-white"
-                          : "border-[#1a6b1a] bg-[#1a6b1a]/10 text-[#071313]"
+                          : "border-[#0067b8] bg-[#0067b8]/10 text-[#14213d]"
                         : isDark
                           ? "border-white/10 bg-white/5 text-white hover:border-[#d9ff38]/50 hover:bg-white/10"
-                          : "border-[#071313]/10 bg-[#071313]/5 text-[#071313] hover:border-[#1a6b1a]/50 hover:bg-[#071313]/10"
+                          : "border-[#14213d]/10 bg-[#14213d]/5 text-[#14213d] hover:border-[#0067b8]/50 hover:bg-[#14213d]/10"
                     }`}
                   >
                     <div className="flex items-center gap-3.5">
@@ -63,11 +63,11 @@ export function SiteHeaderMobileDrawer({
                         className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition ${
                           isActive
                             ? isDark
-                              ? "border-[#d9ff38] bg-[#d9ff38] text-[#071313]"
-                              : "border-[#1a6b1a] bg-[#1a6b1a] text-white"
+                              ? "border-[#d9ff38] bg-[#d9ff38] text-[#14213d]"
+                              : "border-[#0067b8] bg-[#0067b8] text-white"
                             : isDark
-                              ? "border-white/10 bg-white/5 text-[#d9ff38] group-hover:border-[#d9ff38]/40 group-hover:bg-[#d9ff38] group-hover:text-[#071313]"
-                              : "border-[#071313]/10 bg-white text-[#1a6b1a] group-hover:border-[#1a6b1a]/40 group-hover:bg-[#1a6b1a] group-hover:text-white"
+                              ? "border-white/10 bg-white/5 text-[#d9ff38] group-hover:border-[#d9ff38]/40 group-hover:bg-[#d9ff38] group-hover:text-[#14213d]"
+                              : "border-[#14213d]/10 bg-white text-[#0067b8] group-hover:border-[#0067b8]/40 group-hover:bg-[#0067b8] group-hover:text-white"
                         }`}
                       >
                         <Icon className="h-5 w-5" />
@@ -80,14 +80,14 @@ export function SiteHeaderMobileDrawer({
                           {isActive && (
                             <span
                               className={`h-1.5 w-1.5 rounded-full ${
-                                isDark ? "bg-[#d9ff38]" : "bg-[#1a6b1a]"
+                                isDark ? "bg-[#d9ff38]" : "bg-[#0067b8]"
                               }`}
                             />
                           )}
                         </div>
                         <p
                           className={`mobile-nav-subtext text-xs ${
-                            isDark ? "text-white/50" : "text-[#071313]/60"
+                            isDark ? "text-white/50" : "text-[#14213d]/60"
                           }`}
                         >
                           {item.description}
@@ -97,8 +97,8 @@ export function SiteHeaderMobileDrawer({
                     <ChevronRight
                       className={`h-4 w-4 transition group-hover:translate-x-0.5 ${
                         isActive
-                          ? isDark ? "text-[#d9ff38]" : "text-[#1a6b1a]"
-                          : isDark ? "text-white/40" : "text-[#071313]/40"
+                          ? isDark ? "text-[#d9ff38]" : "text-[#0067b8]"
+                          : isDark ? "text-white/40" : "text-[#14213d]/40"
                       }`}
                     />
                   </a>
@@ -109,7 +109,7 @@ export function SiteHeaderMobileDrawer({
             {/* Mobile Menu Quick Register CTA & Event Info */}
             <div
               className={`mt-4 border-t pt-4 space-y-3 ${
-                isDark ? "border-white/10" : "border-[#071313]/10"
+                isDark ? "border-white/10" : "border-[#14213d]/10"
               }`}
             >
               <Link
@@ -117,8 +117,8 @@ export function SiteHeaderMobileDrawer({
                 onClick={onClose}
                 className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs font-black uppercase tracking-wider transition ${
                   isDark
-                    ? "bg-[#d9ff38] text-[#071313] hover:brightness-105"
-                    : "bg-[#1a6b1a] text-white hover:brightness-110"
+                    ? "bg-[#0067b8] text-white hover:brightness-110"
+                    : "bg-[#0067b8] text-white hover:brightness-110"
                 }`}
               >
                 <span>Register for NV Cyclothon</span>
@@ -126,20 +126,20 @@ export function SiteHeaderMobileDrawer({
               </Link>
               <div
                 className={`flex items-center justify-between px-2 text-[11px] font-bold ${
-                  isDark ? "text-white/60" : "text-[#071313]/70"
+                  isDark ? "text-white/60" : "text-[#14213d]/70"
                 }`}
               >
                 <span>22 Nov 2026 • Rewa, MP</span>
-                <span className={isDark ? "text-[#d9ff38]" : "text-[#1a6b1a]"}>3rd Edition</span>
+                <span className={isDark ? "text-[#d9ff38]" : "text-[#0067b8]"}>3rd Edition</span>
               </div>
               <div
                 className={`pt-2 flex items-center justify-between border-t px-1 ${
-                  isDark ? "border-white/10" : "border-[#071313]/10"
+                  isDark ? "border-white/10" : "border-[#14213d]/10"
                 }`}
               >
                 <span
                   className={`text-[10px] font-black uppercase tracking-wider ${
-                    isDark ? "text-white/50" : "text-[#071313]/55"
+                    isDark ? "text-white/50" : "text-[#14213d]/55"
                   }`}
                 >
                   Follow us

@@ -48,7 +48,7 @@ export function NotFoundPage() {
   ];
 
   return (
-    <main className="relative min-h-screen bg-[#071313] px-4 pb-24 pt-32 text-white sm:px-6 lg:px-8">
+    <main className="public-page relative min-h-screen bg-[#071313] px-4 pb-24 pt-32 text-white sm:px-6 lg:px-8">
       {/* Background ambient lighting */}
       <div
         aria-hidden="true"

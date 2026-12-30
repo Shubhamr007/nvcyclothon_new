@@ -66,17 +66,17 @@ const pairs = [
   { fg: "#071313", bg: "#ffffff", size: "normal", label: "Hero Light: secondary CTA on white bg" },
 
   // ── Header Section (Dark Theme) ──
-  { fg: "#ffffff", bg: DARK_BG, size: "normal", label: "Header Dark: nav links on dark header" },
-  { fg: "#d9ff38", bg: DARK_BG, size: "normal", label: "Header Dark: active nav link on dark header" },
-  { fg: "#071313", bg: "#d9ff38", size: "normal", label: "Header Dark: register CTA on lime bg" },
-  { fg: "#ffffff", bg: DARK_BG, size: "normal", label: "Header Dark: theme toggle icon on dark header" },
+  { fg: "#ffffff", bg: "#0b1324", size: "normal", label: "Header Dark: nav links on dark header" },
+  { fg: "#d9ff38", bg: "#0b1324", size: "normal", label: "Header Dark: active nav link on dark header" },
+  { fg: "#ffffff", bg: "#0067b8", size: "normal", label: "Header Dark: register CTA on blue bg" },
+  { fg: "#ffffff", bg: "#0b1324", size: "normal", label: "Header Dark: theme toggle icon on dark header" },
 
   // ── Header Section (Light Theme) ──
-  { fg: "#1e2d2f", bg: LIGHT_BG, size: "normal", label: "Header Light: nav links on light header" },
-  { fg: "#1a6b1a", bg: LIGHT_BG, size: "normal", label: "Header Light: active nav link on light header" },
-  { fg: "#ffffff", bg: "#1a6b1a", size: "normal", label: "Header Light: register CTA on green bg" },
-  { fg: "#071313", bg: LIGHT_BG, size: "normal", label: "Header Light: theme toggle icon on light header" },
-  { fg: "#ffffff", bg: DARK_BG, size: "normal", label: "Header Light: logo white lines on dark badge" },
+  { fg: "#14213d", bg: "#ffffff", size: "normal", label: "Header Light: nav links on light header" },
+  { fg: "#0067b8", bg: "#ffffff", size: "normal", label: "Header Light: active nav link on light header" },
+  { fg: "#ffffff", bg: "#0067b8", size: "normal", label: "Header Light: register CTA on blue bg" },
+  { fg: "#14213d", bg: "#ffffff", size: "normal", label: "Header Light: theme toggle icon on light header" },
+  { fg: "#ffffff", bg: "#0b1324", size: "normal", label: "Header Light: logo white lines on dark badge" },
 ];
 
 /* ---------- Run checks ---------- */

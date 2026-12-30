@@ -43,7 +43,7 @@ export function PartnerPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#071313] text-white">
+    <main className="public-page min-h-screen bg-[#071313] text-white">
       {/* 1. Hero Section */}
       <PartnerHero
         onBecomePartnerClick={scrollToApplication}
